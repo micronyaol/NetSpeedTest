@@ -1124,6 +1124,10 @@ a.brand-org:hover,
   min-height: 1.5em;
 }
 
+.status:empty {
+  display: none;
+}
+
 /* A code someone reads out or copies, as on a ticket: a saved result's ID on Test, the
    access code on History (ui/codechip.ts). Easy to find; a click copies it. */
 .code-chip {
@@ -2668,6 +2672,11 @@ a.brand-org:hover,
   font-size: clamp(22px, 2.4vw, 26px);
   font-weight: 680;
   letter-spacing: -0.02em;
+}
+
+.gate-card > .language-picker {
+  display: inline-flex;
+  margin-top: 12px;
 }
 
 /* The code asked over the page, by another address it tests (gate.ts askOver). */

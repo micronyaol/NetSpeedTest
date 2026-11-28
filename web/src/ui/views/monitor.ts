@@ -2,6 +2,7 @@
 // When the site lists two or more servers, it can probe two at once, at the same moments
 // from this browser, and compare the two paths on one chart. A profile picks what is sent:
 // small probes to follow the path, or a voice or video call's packets, scored every 10 s.
+import { formatLocale, t as tr } from "../i18n";
 import { RUNTIME_CLOSE, WsProber } from "../../engine/latency";
 import { RtcProbe } from "../../engine/loss";
 import { type Endpoint, NeedsCode, REFUSED } from "../../engine/net";
@@ -14,7 +15,8 @@ import type { App, View } from "../app";
 import { awakeSwitch } from "../awake";
 import { LiveChart, type LiveSample, type LiveSeries } from "../charts/live";
 import { clear, h, save, setText, store } from "../dom";
-import { type Formatted, ms, pct } from "../format";
+import { refusalText } from "../errors";
+import { fixed, type Formatted, ms, pct } from "../format";
 import { type Limit, RuntimeCounter, reloadButton, sessionEnded, span, strictest, whose } from "../runtime";
 
 interface Probe {
@@ -109,9 +111,9 @@ const HELD_BYTES = 64;
 
 const RATES = [5, 10, 20, 50];
 const WINDOWS: [number, string][] = [
-  [60, "1 min"],
-  [300, "5 min"],
-  [900, "15 min"],
+  [60, tr("1 min")],
+  [300, tr("5 min")],
+  [900, tr("15 min")],
 ];
 // A keeps the single monitor's green; B takes blue.
 const SIDES = [
@@ -119,43 +121,43 @@ const SIDES = [
   { key: "b", short: "B", token: "--dl" },
 ] as const;
 const PROFILES: [ProfileName, string][] = [
-  ["path", "Path"],
-  ["voice", "Voice call"],
-  ["video", "Video call"],
+  ["path", tr("Path")],
+  ["voice", tr("Voice call")],
+  ["video", tr("Video call")],
 ];
 const ABOUT: Record<ProfileName, string> = {
-  path: "Path: small probes, to follow the path.",
-  voice: "Voice call: a voice call's packets, scored as a call every 10 seconds.",
-  video: "Video call: a video call's, with its voice.",
+  path: tr("Path: small probes, to follow the path."),
+  voice: tr("Voice call: a voice call's packets, scored as a call every 10 seconds."),
+  video: tr("Video call: a video call's, with its voice."),
 };
-const RATING_WORD: Record<CallRating, string> = { excellent: "Excellent", good: "Good", fair: "Fair", poor: "Poor", bad: "Bad" };
+const RATING_WORD: Record<CallRating, string> = { excellent: tr("Excellent"), good: tr("Good"), fair: tr("Fair"), poor: tr("Poor"), bad: tr("Bad") };
 
 type Key = keyof Figures | "probes";
 // The tiles, and the comparison's rows, of each profile.
 const SHOWN: Record<ProfileName, [Key, string][]> = {
   path: [
-    ["latest", "Latest"],
-    ["median", "Median"],
-    ["p95", "95th percentile"],
-    ["jitter", "Jitter"],
-    ["loss", "Loss (window)"],
-    ["sent", "Probes"],
+    ["latest", tr("Latest")],
+    ["median", tr("Median")],
+    ["p95", tr("95th percentile")],
+    ["jitter", tr("Jitter")],
+    ["loss", tr("Loss (window)")],
+    ["sent", tr("Probes")],
   ],
   voice: [
-    ["mos", "Call quality"],
-    ["worst", "Worst 10s"],
-    ["below", "Below good"],
-    ["median", "Round trip"],
-    ["jitter", "Jitter"],
-    ["loss", "Loss (window)"],
+    ["mos", tr("Call quality")],
+    ["worst", tr("Worst 10s")],
+    ["below", tr("Below good")],
+    ["median", tr("Round trip")],
+    ["jitter", tr("Jitter")],
+    ["loss", tr("Loss (window)")],
   ],
   video: [
-    ["mos", "Call quality"],
-    ["worst", "Worst 10s"],
-    ["below", "Below good"],
-    ["frames", "Frames hit"],
-    ["median", "Round trip"],
-    ["loss", "Loss (window)"],
+    ["mos", tr("Call quality")],
+    ["worst", tr("Worst 10s")],
+    ["below", tr("Below good")],
+    ["frames", tr("Frames hit")],
+    ["median", tr("Round trip")],
+    ["loss", tr("Loss (window)")],
   ],
 };
 
@@ -226,9 +228,9 @@ export class MonitorView implements View {
   }
 
   mount(root: HTMLElement): void {
-    this.startBtn = h("button", { class: "btn primary big", type: "button" }, "Start monitoring");
+    this.startBtn = h("button", { class: "btn primary big", type: "button" }, tr("Start monitoring"));
     this.startBtn.addEventListener("click", () => void (this.running ? this.stop() : this.start()));
-    this.transport = h("span", { class: "chip" }, "idle");
+    this.transport = h("span", { class: "chip" }, tr("idle"));
     this.lede = h("p", { class: "lede" });
     this.notice = h("p", { class: "monitor-notice", role: "status", hidden: true });
     this.destBox = h("div", { class: "dest-box" });
@@ -239,13 +241,13 @@ export class MonitorView implements View {
     this.tiles = h("div", { class: "tiles six" });
     this.compare = h("div", { class: "table-wrap compare-wrap" });
     this.chartHead = h("p", { role: "status" });
-    this.counter = new RuntimeCounter((limit, whose) => `Time Monitor has run since Start, counted against ${whose} ${limit} limit. Each Start counts from zero.`);
+    this.counter = new RuntimeCounter((limit, whose) => tr("Time Monitor has run since Start, counted against {0} {1} limit. Each Start counts from zero.", whose, limit));
 
     root.append(
-      h("section", { class: "page-head" }, h("div", {}, h("h1", {}, "Monitor"), this.lede, this.notice), h("div", { class: "head-actions" }, this.profileBox, this.startBtn)),
-      h("div", { class: "toolbar" }, this.destBox, this.rateBox, seg("Window", WINDOWS, 60, (v) => this.chart.setWindow(v)), this.counter?.el, this.sizes),
+      h("section", { class: "page-head" }, h("div", {}, h("h1", {}, tr("Monitor")), this.lede, this.notice), h("div", { class: "head-actions" }, this.profileBox, this.startBtn)),
+      h("div", { class: "toolbar" }, this.destBox, this.rateBox, seg(tr("Window"), WINDOWS, 60, (v) => this.chart.setWindow(v)), this.counter?.el, this.sizes),
       this.tiles,
-      h("section", { class: "card chart-card" }, h("header", { class: "card-head head-inline" }, h("h2", {}, "Round-trip time"), this.chartHead, this.transport), this.compare, this.chart.el),
+      h("section", { class: "card chart-card" }, h("header", { class: "card-head head-inline" }, h("h2", {}, tr("Round-trip time")), this.chartHead, this.transport), this.compare, this.chart.el),
     );
     // The server list and the server's own choice of profile arrive after the first render.
     this.off = this.app.onServer(() => {
@@ -320,7 +322,7 @@ export class MonitorView implements View {
     if (sides) {
       // Two servers at once is what sets this monitor apart, so its switch stands out: an
       // accent ring, A's and B's colours on "Two", and one pulse when the page opens.
-      const toggle = seg("Servers", [[0, "One"], [1, "Two"]], comparing ? 1 : 0, (v) => {
+      const toggle = seg(tr("Servers"), [[0, tr("One")], [1, tr("Two")]], comparing ? 1 : 0, (v) => {
         this.two = v === 1;
         this.layout();
       });
@@ -333,7 +335,7 @@ export class MonitorView implements View {
       this.destBox.append(toggle);
       if (comparing) {
         for (const [i, side] of SIDES.entries()) {
-          const select = h("select", { class: "dest-select", "aria-label": `Server ${side.short}` });
+          const select = h("select", { class: "dest-select", "aria-label": tr("Server {0}", side.short) });
           for (const loc of this.app.locations) {
             select.append(h("option", { value: loc.id, selected: loc.id === sides[i]!.id }, loc.location ? `${loc.name} — ${loc.location}` : loc.name));
           }
@@ -345,7 +347,7 @@ export class MonitorView implements View {
             this.layout();
           });
           const key = h("span", { class: "legend-key dot", style: `--key:var(${side.token})` });
-          this.destBox.append(h("label", { class: "opt" }, h("span", { class: "opt-label" }, key, ` Server ${side.short}`), select));
+          this.destBox.append(h("label", { class: "opt" }, h("span", { class: "opt-label" }, key, tr(" Server {0}", side.short)), select));
         }
       }
     }
@@ -372,7 +374,7 @@ export class MonitorView implements View {
     // The one switch everyone needs, beside Start: its name is for screen readers. With
     // only Path offered there is nothing to choose, so no switch.
     if (offered.length > 1) {
-      const pick = seg("Profile", offered, c.profile, (v) => {
+      const pick = seg(tr("Profile"), offered, c.profile, (v) => {
         c.profile = v;
         this.chosen = true;
         this.layout();
@@ -389,25 +391,25 @@ export class MonitorView implements View {
     };
     // The path's rate stays at hand, as it always was; the rest is folded away.
     clear(this.rateBox);
-    const grid = h("div", { class: "opt-grid" }, seg("Scale", [[0, "Linear"], [1, "Log"]], this.log ? 1 : 0, (v) => this.chart.setLog((this.log = v === 1))));
+    const grid = h("div", { class: "opt-grid" }, seg(tr("Scale"), [[0, tr("Linear")], [1, tr("Log")]], this.log ? 1 : 0, (v) => this.chart.setLog((this.log = v === 1))));
     if (c.profile === "path") {
-      this.rateBox.append(seg("Probe rate", RATES.map((r) => [r, `${r}/s`]), c.rate, (v) => live(v, () => (c.rate = v))));
-      grid.append(seg("Probe size", [[64, "64 B"], [200, "200 B"], [VIDEO_BYTES, "1,100 B"]], c.size, (v) => live(v, () => (c.size = v))));
+      this.rateBox.append(seg(tr("Probe rate"), RATES.map((r) => [r, tr("{0}/s", r)]), c.rate, (v) => live(v, () => (c.rate = v))));
+      grid.append(seg(tr("Probe size"), [[64, `64 ${tr("B")}`], [200, `200 ${tr("B")}`], [VIDEO_BYTES, tr("1,100 B")]], c.size, (v) => live(v, () => (c.size = v))));
     } else {
       grid.append(
-        seg("Voice packet", [[100, "100 B"], [200, "200 B"], [300, "300 B"]], c.voiceSize, (v) => live(v, () => (c.voiceSize = v))),
-        seg("Voice every", [[10, "10 ms"], [20, "20 ms"], [30, "30 ms"]], c.every, (v) =>
+        seg(tr("Voice packet"), [100, 200, 300].map((n) => [n, tr("{0} B", n)]), c.voiceSize, (v) => live(v, () => (c.voiceSize = v))),
+        seg(tr("Voice every"), [10, 20, 30].map((n) => [n, tr("{0} ms", n)]), c.every, (v) =>
           live(v, () => {
             c.every = v;
             for (const d of this.dests) if (d.stream) d.stream.voiceIntervalMs = v; // its gaps are this far apart now
           }),
         ),
       );
-      if (c.profile === "video") grid.append(seg("Video", [[500, "0.5 Mb/s"], [1000, "1 Mb/s"], [2500, "2.5 Mb/s"]], c.video, (v) => live(v, () => (c.video = v))));
+      if (c.profile === "video") grid.append(seg(tr("Video"), [[500, tr("0.5 Mb/s")], [1000, tr("1 Mb/s")], [2500, tr("2.5 Mb/s")]], c.video, (v) => live(v, () => (c.video = v))));
     }
     if (this.awakeOpt) grid.append(this.awakeOpt.el);
     const open = this.sizes.open;
-    this.sizes.replaceChildren(h("summary", {}, "Options"), grid);
+    this.sizes.replaceChildren(h("summary", {}, tr("Options")), grid);
     this.sizes.open = open;
   }
 
@@ -486,19 +488,19 @@ export class MonitorView implements View {
    * the path's rate and size, and a call's sizes and rates, can. */
   private lock(on: boolean): void {
     for (const el of this.destBox.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button, select")) el.disabled = on;
-    for (const el of this.profileBox.querySelectorAll<HTMLButtonElement>("[aria-label=Profile] button")) el.disabled = on;
+    for (const el of this.profileBox.querySelectorAll<HTMLButtonElement>(".seg button")) el.disabled = on;
   }
 
   private say(message: string | null, url: string | null = null, code: Endpoint | null = null, reload = false): void {
     clear(this.notice);
     this.notice.hidden = !message;
     if (!message) return;
-    this.notice.append(message);
-    if (url) this.notice.append(" ", h("a", { href: url }, "Click here to continue."));
+    this.notice.append(refusalText(message));
+    if (url) this.notice.append(" ", h("a", { href: url }, tr("Click here to continue.")));
     if (reload) this.notice.append(" ", reloadButton());
     if (code && this.app.takesCode) {
       // Once it's in, Monitor starts, or a running one's next try gets through.
-      const enter = h("button", { class: "btn small", type: "button" }, "Enter access code");
+      const enter = h("button", { class: "btn small", type: "button" }, tr("Enter access code"));
       enter.addEventListener("click", () => {
         void this.app.enterCode(code).then((got) => {
           if (!got) return;
@@ -524,7 +526,7 @@ export class MonitorView implements View {
     this.lastOutage = "";
     this.leftRunning = false;
     this.renderChartHead();
-    setText(this.transport, "connecting…");
+    setText(this.transport, tr("connecting…"));
     this.chart.clear();
     this.chart.setCalls([]);
     this.stoppedAt = null;
@@ -557,14 +559,14 @@ export class MonitorView implements View {
       this.dests = [];
       this.seriesKey = "";
       this.layout();
-      setText(this.transport, this.away ? "idle" : refusal ? "refused" : sides ? "servers unreachable" : "server unreachable");
+      setText(this.transport, this.away ? "idle" : refusal ? "refused" : sides ? tr("servers unreachable") : tr("server unreachable"));
       if (refusal && !this.away) this.say(refusal.message, refusal.url, refusal.code);
       return;
     }
     this.running = true;
     this.held = false;
     this.startedAt = Date.now();
-    this.startBtn.textContent = "Stop";
+    this.startBtn.textContent = tr("Stop");
     for (const d of this.dests) d.lastEcho = Date.now();
     this.showTransport();
     this.schedule();
@@ -572,7 +574,7 @@ export class MonitorView implements View {
 
   /** How each server is reached: UDP or TCP, or why not just now. */
   private showTransport(): void {
-    const state = (d: Dest, short: boolean) => (d.transport === "reconnecting…" ? d.transport : d.down ? "no answer" : short ? d.transport.split(" ")[0]! : d.transport);
+    const state = (d: Dest, short: boolean) => (d.transport === tr("reconnecting…") ? d.transport : d.down ? tr("no answer") : short ? d.transport.split(" ")[0]! : d.transport);
     const two = this.dests.length > 1;
     setText(this.transport, two ? this.dests.map((d, i) => `${SIDES[i]!.short} ${state(d, true)}`).join(" · ") : state(this.dests[0]!, false));
   }
@@ -614,7 +616,7 @@ export class MonitorView implements View {
           }),
         close: () => ws.close(),
       };
-      d.transport = "TCP · WebSocket (UDP unavailable)";
+      d.transport = tr("TCP · WebSocket (UDP unavailable)");
       d.udpAt = Date.now() + UDP_RETRY_MS;
     }
     return null;
@@ -631,7 +633,7 @@ export class MonitorView implements View {
       if (answer && !answer.ok) {
         rtc.close();
         if (answer.reason === "traffic limit" || answer.reason === "server busy") return { message: answer.message ?? REFUSED, url: answer.url ?? null };
-        return { message: `${info.server.name} doesn't offer Monitor's ${profile === "video" ? "Video call" : "Voice call"} profile.`, url: null };
+        return { message: tr("{0} doesn't offer Monitor's {1} profile.", info.server.name, profile === "video" ? tr("Video call") : tr("Voice call")), url: null };
       }
     }
     // The server's clock and count in each echo, for each direction's delays.
@@ -674,7 +676,7 @@ export class MonitorView implements View {
   private watch(): void {
     const now = Date.now();
     const limit = this.limit();
-    if (limit.ms && now - this.startedAt >= limit.ms) return this.end(`Stopped after ${span(limit.ms / 1000)}, ${whose(limit)} limit.`);
+    if (limit.ms && now - this.startedAt >= limit.ms) return this.end(tr("Stopped after {0}, {1} limit.", span(limit.ms / 1000), whose(limit)));
     for (const d of this.dests) if (d.probe?.seen) void d.ways.ask(d.probe.seen);
     for (const [i, d] of this.dests.entries()) {
       if (d.busy) continue;
@@ -719,7 +721,7 @@ export class MonitorView implements View {
     d.busy = true;
     this.drop(d);
     d.info = null; // a restarted server may have new settings
-    d.transport = "reconnecting…";
+    d.transport = tr("reconnecting…");
     this.showTransport();
     const refusal = await this.connect(d, series).catch(() => null);
     d.busy = false;
@@ -773,10 +775,10 @@ export class MonitorView implements View {
     const down = d.down!;
     d.down = null;
     this.outages++;
-    const at = (t: number) => new Date(t).toLocaleTimeString();
+    const at = (t: number) => new Date(t).toLocaleTimeString(formatLocale);
     const gap = Math.max(0, Math.round((d.lastEcho - down.since) / 1000));
-    const span = gap < 120 ? `${gap}s` : `${Math.round(gap / 60)}\u00a0min`;
-    this.lastOutage = `${this.serverName(d)} didn't answer from ${at(down.since)} to ${at(d.lastEcho)}, for ${span}.`;
+    const span = gap < 120 ? tr("{0}s", gap) : tr("{0} min", Math.round(gap / 60));
+    this.lastOutage = tr("{0} didn't answer from {1} to {2}, for {3}.", this.serverName(d), at(down.since), at(d.lastEcho), span);
     this.showTransport();
     this.renderChartHead();
   }
@@ -787,14 +789,14 @@ export class MonitorView implements View {
    * It's the one line those take, so Monitor still fits a laptop's screen.
    */
   private renderChartHead(): void {
-    const about = this.choice.profile === "path" ? "One dot per probe. Red marks at the top are lost: ▲ to the server, ▼ from it." : "Lost voice packets in red: ▲ to the server, ▼ from it. The strip scores each 10s.";
+    const about = this.choice.profile === "path" ? tr("One dot per probe. Red marks at the top are lost: ▲ to the server, ▼ from it.") : tr("Lost voice packets in red: ▲ to the server, ▼ from it. The strip scores each 10s.");
     const quiet = this.running ? this.dests.find((d) => d.down) : undefined;
     let note = "";
     if (quiet) {
-      note = `${this.serverName(quiet)} hasn't answered since ${new Date(quiet.down!.since).toLocaleTimeString()}. Monitor reconnects as soon as it answers again.`;
+      note = tr("{0} hasn't answered since {1}. Monitor reconnects as soon as it answers again.", this.serverName(quiet), new Date(quiet.down!.since).toLocaleTimeString(formatLocale));
     } else {
-      const outage = this.lastOutage && (this.outages > 1 ? `${this.lastOutage} ${this.outages} outages since Start.` : this.lastOutage);
-      note = [this.leftRunning ? "Stopped when you went to another page." : "", outage].filter(Boolean).join(" ");
+      const outage = this.lastOutage && (this.outages > 1 ? tr("{0} {1} outages since Start.", this.lastOutage, this.outages) : this.lastOutage);
+      note = [this.leftRunning ? tr("Stopped when you went to another page.") : "", outage].filter(Boolean).join(" ");
     }
     setText(this.chartHead, note || about);
     this.chartHead.classList.toggle("chart-status", Boolean(note));
@@ -816,7 +818,7 @@ export class MonitorView implements View {
     this.stop();
     this.startBtn.disabled = true;
     this.app.awake.hold("monitor", false);
-    this.say(`${message} Reload the page to start again.`, null, null, true);
+    this.say(tr("{0} Reload the page to start again.", message), null, null, true);
   }
 
   /** A server ended its session at its session_max_runtime. */
@@ -833,7 +835,7 @@ export class MonitorView implements View {
     this.held ||= to === "path";
     // Path probes aren't a call's packets: nothing scores them as one (as t2s).
     if (to === "path") for (const d of this.dests) d.stream = null;
-    this.say(`${message} Monitor carries on with ${to === "voice" ? "the Voice call" : "small probes"}.`, url);
+    this.say(tr("{0} Monitor carries on with {1}.", refusalText(message), to === "voice" ? tr("the Voice call") : tr("small probes")), url);
     this.renderProfile();
     // The lede, the chart's head and the figures are each the profile's own.
     const sides = this.sides();
@@ -922,8 +924,8 @@ export class MonitorView implements View {
     this.running = false;
     this.runId++;
     if (this.chartHead) this.renderChartHead();
-    if (this.startBtn) this.startBtn.textContent = "Start monitoring";
-    if (this.transport) setText(this.transport, "idle");
+    if (this.startBtn) this.startBtn.textContent = tr("Start monitoring");
+    if (this.transport) setText(this.transport, tr("idle"));
     if (this.destBox) this.lock(false);
   }
 
@@ -1021,16 +1023,16 @@ export class MonitorView implements View {
       el.classList.toggle("bad", bad);
     };
     // The packets behind the percentage: red once any are lost; under it, which way they went.
-    count("loss", v.window ? `(${v.lost.toLocaleString()})` : "", lostTitle(v), v.lost > 0);
+    count("loss", v.window ? `(${v.lost.toLocaleString(formatLocale)})` : "", lostTitle(v), v.lost > 0);
     if (this.lossWays) {
       // Each way on its own, so a narrow tile breaks the line between them.
-      const ways = v.placing && v.window ? [`↑ ${v.upSeqs.length.toLocaleString()} to server`, `↓ ${v.downSeqs.length.toLocaleString()} from server`] : [];
+      const ways = v.placing && v.window ? [tr("↑ {0} to server", v.upSeqs.length.toLocaleString(formatLocale)), tr("↓ {0} from server", v.downSeqs.length.toLocaleString(formatLocale))] : [];
       this.lossWays.replaceChildren(...ways.map((w) => h("span", {}, w)));
       this.lossWays.title = lostTitle(v);
     }
-    count("mos", v.rating ? RATING_WORD[v.rating] : "", "The median 10-second score in the window, and its rating", v.rating !== null && !["excellent", "good"].includes(v.rating));
-    count("worst", v.worstAt !== null ? ago(v.worstAt, this.chart.now) : "", v.worstAt !== null ? `The worst 10 seconds began at ${new Date(v.worstAt).toLocaleTimeString()}` : "");
-    count("below", v.slices ? `(${v.belowCount} of ${v.slices})` : "", "10-second slices rated below good (4.0), of those in the window", v.belowCount > 0);
+    count("mos", v.rating ? RATING_WORD[v.rating] : "", tr("The median 10-second score in the window, and its rating"), v.rating !== null && !["excellent", "good"].includes(v.rating));
+    count("worst", v.worstAt !== null ? ago(v.worstAt, this.chart.now) : "", v.worstAt !== null ? tr("The worst 10 seconds began at {0}", new Date(v.worstAt).toLocaleTimeString(formatLocale)) : "");
+    count("below", v.slices ? tr("({0} of {1})", v.belowCount, v.slices) : "", tr("10-second slices rated below good (4.0), of those in the window"), v.belowCount > 0);
   }
 
   private refreshCompare(sides: Figures[]): void {
@@ -1041,7 +1043,7 @@ export class MonitorView implements View {
         const cell = c[key];
         if (!cell) continue;
         let shown = value(key, v);
-        if (key === "loss" && v.window) shown = `${shown} (${v.lost.toLocaleString()})${v.placing ? ` · ↑ ${v.upSeqs.length.toLocaleString()} · ↓ ${v.downSeqs.length.toLocaleString()}` : ""}`;
+        if (key === "loss" && v.window) shown = `${shown} (${v.lost.toLocaleString(formatLocale)})${v.placing ? ` · ↑ ${v.upSeqs.length.toLocaleString(formatLocale)} · ↓ ${v.downSeqs.length.toLocaleString(formatLocale)}` : ""}`;
         if (key === "mos" && v.rating) shown = `${shown} · ${RATING_WORD[v.rating]}`;
         setText(cell, shown);
       }
@@ -1056,8 +1058,8 @@ export class MonitorView implements View {
       const cell = diff[key];
       if (!cell) continue;
       if (key === "latest" || key === "median" || key === "p95" || key === "jitter") setText(cell, signed(a[key], b[key], (v) => ms(v)));
-      else if (key === "loss" || key === "below" || key === "frames") setText(cell, signed(a[key], b[key], (v) => ({ value: pct(v).value, unit: "pts" })));
-      else if (key === "mos" || key === "worst") setText(cell, signed(a[key], b[key], (v) => ({ value: v.toFixed(1), unit: "" })));
+      else if (key === "loss" || key === "below" || key === "frames") setText(cell, signed(a[key], b[key], (v) => ({ value: pct(v).value, unit: tr("pts") })));
+      else if (key === "mos" || key === "worst") setText(cell, signed(a[key], b[key], (v) => ({ value: fixed(v, 1), unit: "" })));
       else setText(cell, "");
     }
   }
@@ -1068,7 +1070,7 @@ const WIRE_BYTES = 200; // a call packet's headers, encryption and VPN wrapping,
 /** What the page says each profile sends, and what that costs. */
 function lede(c: Choice, two: boolean): string {
   if (c.profile === "path") {
-    return two ? "UDP probes to two servers at the same moments from this browser, compared on one chart." : "A steady stream of small UDP probes, echoed by the server. Watch round-trip time, jitter and loss as they happen: useful while reproducing a problem or moving around a building.";
+    return two ? tr("UDP probes to two servers at the same moments from this browser, compared on one chart.") : tr("A steady stream of small UDP probes, echoed by the server. Watch round-trip time, jitter and loss as they happen: useful while reproducing a problem or moving around a building.");
   }
   // As the network carries it, each way: each packet with its headers, encryption and a
   // VPN's wrapping, taken as WIRE_BYTES more, and rounded up.
@@ -1077,10 +1079,10 @@ function lede(c: Choice, two: boolean): string {
   const video = c.profile === "video";
   const step = video ? 100_000 : 10_000; // video to 0.1 Mb/s, voice to 10 kb/s
   const each = Math.ceil(Math.round(total) / step) * step;
-  const rate = (b: number) => (video ? `${(b / 1e6).toFixed(1)} Mb/s` : `${b / 1000} kb/s`);
-  const what = video ? `A video call's packets, voice and ${VIDEO_FPS} frames a second of video` : "A voice call's packets";
-  if (two) return `A ${c.profile} call to two servers at once: about ${rate(each)} each way per server on the network, ${rate(2 * each)} in all, scored every 10s.`;
-  return `${what}, about ${rate(each)} each way on the network, echoed by the server. Each 10 seconds is scored as the call would sound, to catch the moments it breaks up.`;
+  const rate = (b: number) => (video ? tr("{0} Mb/s", fixed((b / 1e6), 1)) : tr("{0} kb/s", b / 1000));
+  const what = video ? tr("A video call's packets, voice and {0} frames a second of video", VIDEO_FPS) : tr("A voice call's packets");
+  if (two) return tr("A {0} call to two servers at once: about {1} each way per server on the network, {2} in all, scored every 10s.", tr(c.profile), rate(each), rate(2 * each));
+  return tr("{0}, about {1} each way on the network, echoed by the server. Each 10 seconds is scored as the call would sound, to catch the moments it breaks up.", what, rate(each));
 }
 
 /**
@@ -1088,15 +1090,15 @@ function lede(c: Choice, two: boolean): string {
  * server keeps a record of those that arrived.
  */
 function lostTitle(v: Figures): string {
-  const all = `${v.lost.toLocaleString()} of ${v.window.toLocaleString()} probes lost in the window.`;
+  const all = tr("{0} of {1} probes lost in the window.", v.lost.toLocaleString(formatLocale), v.window.toLocaleString(formatLocale));
   if (!v.placing || !v.lost) return all;
-  const n = (count: number) => count.toLocaleString();
+  const n = (count: number) => count.toLocaleString(formatLocale);
   return [
     all,
-    v.upSeqs.length ? `↑ ${n(v.upSeqs.length)} on the way to the server (upstream): ${seqRuns(v.upSeqs, 20)}.` : "",
-    v.downSeqs.length ? `↓ ${n(v.downSeqs.length)} on the way back (downstream): ${seqRuns(v.downSeqs, 20)}.` : "",
-    v.held ? `${n(v.held)} held back by the server at its traffic limit.` : "",
-    v.unplaced ? `${n(v.unplaced)} not placed: sent while the server was quiet or over an earlier session, or not known yet.` : "",
+    v.upSeqs.length ? tr("↑ {0} on the way to the server (upstream): {1}.", n(v.upSeqs.length), seqRuns(v.upSeqs, 20)) : "",
+    v.downSeqs.length ? tr("↓ {0} on the way back (downstream): {1}.", n(v.downSeqs.length), seqRuns(v.downSeqs, 20)) : "",
+    v.held ? tr("{0} held back by the server at its traffic limit.", n(v.held)) : "",
+    v.unplaced ? tr("{0} not placed: sent while the server was quiet or over an earlier session, or not known yet.", n(v.unplaced)) : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -1105,7 +1107,7 @@ function lostTitle(v: Figures): string {
 /** How long before `now`, as "40s ago" or "3 min ago". */
 function ago(t: number, now: number): string {
   const s = Math.max(0, Math.round((now - t) / 1000));
-  return s < 120 ? `${s}s ago` : `${Math.round(s / 60)}\u00a0min ago`; // the unit can't wrap away
+  return s < 120 ? tr("{0}s ago", s) : tr("{0} min ago", Math.round(s / 60)); // the unit can't wrap away
 }
 
 /** A figure as its tile or table cell shows it. */
@@ -1124,9 +1126,9 @@ function value(key: Key, v: Figures): string {
       return fmt(pct(v.frames));
     case "mos":
     case "worst":
-      return v[key] === null ? "—" : `${v[key]!.toFixed(1)} MOS`;
+      return v[key] === null ? "—" : `${fixed(v[key]!, 1)} MOS`;
     case "sent":
-      return v.sent.toLocaleString();
+      return v.sent.toLocaleString(formatLocale);
     default:
       return "—";
   }

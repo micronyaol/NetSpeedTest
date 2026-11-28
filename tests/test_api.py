@@ -228,6 +228,16 @@ def test_diag_page_can_be_hidden(tmp_path):
     assert 'data-page="diag"' in Shell(Settings(), None).render(template, "", "0")
 
 
+def test_shell_limits_the_theme_picker_to_configured_themes():
+    from texas2step.page import Shell
+
+    template = '<html lang="en"><base href="/" /></html>'
+    settings = Settings(available_themes=["light", "dark"], default_theme="dark")
+    page = Shell(settings, None).render(template, "", "0")
+    assert 'data-theme-options="light dark"' in page
+    assert 'data-default-theme="dark"' in page
+
+
 def test_cors_preflight_for_upload(client):
     r = client.options(
         "/api/v1/up",
@@ -462,8 +472,10 @@ async def test_upload_abandoned_by_the_client_is_not_an_error(settings):
 
 def test_default_page_is_unbranded(client):
     page = client.get("/").text
-    assert "<title>texas2step</title>" in page and "texas<em>2</em>step" in page
-    assert 'class="bm-star"' in page
+    assert "<title>NetSpeedTest</title>" in page
+    assert 'class="brand-word">NetSpeedTest</span>' in page
+    assert '<img class="brand-mark" src="favicon.png" alt="" />' in page
+    assert '<link rel="icon" href="favicon.png" type="image/png" sizes="512x512" />' in page
     for absent in (
         "data-default-theme",
         'class="notice"',
@@ -476,7 +488,11 @@ def test_default_page_is_unbranded(client):
         assert absent not in page, absent
     for tab in ("test", "monitor", "history", "api"):
         assert f'data-page="{tab}"' in page
-    assert 'id="footer-version" href="https://robert-patrick-texas.github.io/texas2step/"' in page
+    assert (
+        'id="footer-version" data-credit-name="NetSpeedTest" '
+        'href="https://robert-patrick-texas.github.io/texas2step/" '
+        'target="_blank" rel="noopener">NetSpeedTest</a>' in page
+    )
 
 
 def test_brand_credit_is_a_link_text_or_nothing(tmp_path):
@@ -485,9 +501,12 @@ def test_brand_credit_is_a_link_text_or_nothing(tmp_path):
             return c.get("/").text
 
     project = "https://robert-patrick-texas.github.io/texas2step/"
-    assert f'<a id="footer-version" href="{project}"' in page()
+    assert f'<a id="footer-version" data-credit-name="NetSpeedTest" href="{project}"' in page()
+    assert ">NetSpeedTest</a>" in page()
     text = page(brand_credit="text", brand_name="NetCheck")
-    assert '<span id="footer-version">texas2step</span>' in text
+    assert (
+        '<span id="footer-version" data-credit-name="texas2step">texas2step</span>' in text
+    )
     assert project not in text and "Powered by" in text
     none = page(brand_credit="none", brand_name="NetCheck")
     assert 'id="footer-version"' not in none and "Powered by" not in none and project not in none
@@ -507,7 +526,7 @@ def test_the_header_shows_what_the_site_chooses(tmp_path):
     assert "data-fixed" not in default
     bare = page(header_logo=False, header_size=False, header_theme=False, default_theme="texas")
     assert 'class="bm-star"' not in bare and "brand-mark" not in bare
-    assert 'class="brand-word">texas<em>2</em>step</span>' in bare  # the name stays
+    assert 'class="brand-word">NetSpeedTest</span>' in bare  # the name stays
     assert 'id="size-picker"' not in bare and 'id="theme-menu"' not in bare
     assert '<html lang="en" data-default-theme="texas" data-fixed-theme data-fixed-size>' in bare
     # Without the logo in the header, it is still the tab's icon.
@@ -655,13 +674,14 @@ def test_own_footer_is_written_into_the_page(tmp_path):
         assert "own-footer" not in c.get("/").text
 
 
-def test_missing_logo_falls_back_to_the_star(tmp_path, caplog):
+def test_missing_logo_falls_back_to_the_network_mark(tmp_path, caplog):
     settings = Settings(results_path=str(tmp_path / "r.db"), brand_logo=str(tmp_path / "x.svg"))
     with TestClient(create_app(settings)) as c:
         page = c.get("/").text
-        assert 'class="bm-star"' in page
-        assert '<link rel="icon" href="favicon.svg" type="image/svg+xml" />' in page
-        assert '<link rel="shortcut icon" href="/favicon.svg">' in c.get("/api/docs").text
-        assert "<title>texas2step API</title>" in c.get("/api/docs").text
+        assert '<img class="brand-mark" src="favicon.png" alt="" />' in page
+        assert '<link rel="icon" href="favicon.png" type="image/png" sizes="512x512" />' in page
+        assert c.get("/favicon.png").headers["content-type"] == "image/png"
+        assert '<link rel="shortcut icon" href="/favicon.png">' in c.get("/api/docs").text
+        assert "<title>NetSpeedTest API</title>" in c.get("/api/docs").text
         assert c.get("/brand/logo").status_code == 404
     assert "no such file" in caplog.text

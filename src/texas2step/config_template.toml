@@ -6,7 +6,7 @@
 
 # --- Identity ----------------------------------------------------------------------
 # server_id = "local"                   # short id stored with results, e.g. "dallas"
-# server_name = "texas2step"            # shown in the header and results
+# server_name = "NetSpeedTest"          # shown in the header and results
 # server_location = ""                  # free text, e.g. "Dallas, TX"
 # server_url_v4 = ""                    # IPv4-only base URL (enables the IPv4/IPv6 switch)
 # server_url_v6 = ""                    # IPv6-only base URL
@@ -98,6 +98,7 @@ results_path = "/var/lib/texas2step/results.db"
 # internal_networks = []                # e.g. ["10.0.0.0/8", "198.51.100.0/24"]: no code, and
 #                                       # only they see the API tab, History and saved results
 #                                       # (those two also with a support phrase)
+# public_result_links = false           # signed links outside those networks open one result only
 
 # --- Traffic limit, for servers whose traffic is billed (docs/traffic.md) ------------------
 # traffic_day_gb = 0.0                  # gigabytes (10^9 bytes) tests may move a day; 0 = no limit
@@ -127,14 +128,15 @@ results_path = "/var/lib/texas2step/results.db"
 # device_bound_percent = 10             # held back this % of a download: "Device-bound"; 0 = never
 
 # --- Branding and themes -------------------------------------------------------------------
-# brand_name = "texas2step"             # header and browser tab
+# brand_name = "NetSpeedTest"           # header and browser tab
 # brand_organization = ""               # shown beside the name and in the footer
 # brand_url = ""                        # the organization's website
 # brand_logo = ""                       # e.g. "/etc/texas2step/logo.svg" (SVG, PNG, JPEG, WebP)
 # brand_notice = ""                     # a line across the top of every page
 # brand_footer = ""                     # your footer's text: "\n" starts a line, [label](url) is a link
+# available_themes = ["system", "light", "dark", "america", "energy", "federal", "military", "texas"]
 # default_theme = "system"              # system, light, dark, america, energy, federal, military or texas
-# brand_credit = "link"                 # footer's "texas2step <version>": link, text or none
+# brand_credit = "link"                 # version credit; text or none to change it
 # brand_tagline = "Measurements run in your browser against the selected server"  # "" for none
 # header_logo = true                    # the logo left of the name (the star, or brand_logo)
 # header_size = true                    # the "Aa" page size; false: everyone gets 100%

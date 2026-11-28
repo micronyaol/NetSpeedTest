@@ -1,4 +1,5 @@
 // The hero instrument: a 270° log-scale speed dial with a start button at its heart.
+import { t } from "./i18n";
 import { h, reducedMotion, s, setText } from "./dom";
 import { rate } from "./format";
 
@@ -117,14 +118,14 @@ export class Gauge {
     );
 
     this.number = h("span", { class: "gauge-number" }, "0");
-    this.unit = h("span", { class: "gauge-unit" }, "Mbps");
+    this.unit = h("span", { class: "gauge-unit" }, t("Mbps"));
     this.caption = h("span", { class: "gauge-caption" }, "");
     this.readout = h("div", { class: "gauge-readout", "aria-live": "polite" }, this.caption, this.number, this.unit);
     this.button = h(
       "button",
       { class: "start-btn", type: "button", onclick: () => onStart() },
-      h("span", { class: "start-label" }, "Start"),
-      h("span", { class: "start-sub" }, "Run the full test"),
+      h("span", { class: "start-label" }, t("Start")),
+      h("span", { class: "start-sub" }, t("Run the full test")),
     );
     this.el = h("div", { class: "gauge", "data-tone": "idle" }, svg, this.readout, this.button);
   }
@@ -132,8 +133,8 @@ export class Gauge {
   /** idle: start button visible; running: live readout. */
   setRunning(running: boolean, again = false): void {
     this.el.classList.toggle("running", running);
-    setText(this.button.querySelector(".start-label"), again ? "Again" : "Start");
-    setText(this.button.querySelector(".start-sub"), again ? "Run another test" : "Run the full test");
+    setText(this.button.querySelector(".start-label"), again ? t("Again") : t("Start"));
+    setText(this.button.querySelector(".start-sub"), again ? t("Run another test") : t("Run the full test"));
     if (!running) this.set(0, "idle");
   }
 

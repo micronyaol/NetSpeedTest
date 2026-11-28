@@ -1,14 +1,16 @@
 // Saved results on this server: a trend chart and a table that links to each run.
+import { formatLocale, knownText, t } from "../i18n";
 import { appPath } from "../../engine/net";
 import type { AccessCode, ResultSummary } from "../../types";
 import type { App, View } from "../app";
 import { axisX, gridY, legend, linear, linePath } from "../charts/common";
 import { codeChip } from "../codechip";
 import { clear, h, onResize, pointerIn, s } from "../dom";
+import { errorText } from "../errors";
 import { bytes, mbpsTick, ms, pct, rate, text, when } from "../format";
 import { hideTip, showTip } from "../tooltip";
 
-const TRAFFIC_NOTE = "The bytes the test downloaded and uploaded, as the client counted them. The network carried a few percent more in packet headers.";
+const TRAFFIC_NOTE = t("The bytes the test downloaded and uploaded, as the client counted them. The network carried a few percent more in packet headers.");
 
 export class HistoryView implements View {
   private body!: HTMLElement;
@@ -17,10 +19,10 @@ export class HistoryView implements View {
   constructor(private readonly app: App) {}
 
   mount(root: HTMLElement): void {
-    this.body = h("div", {}, h("p", { class: "status" }, "Loading…"));
+    this.body = h("div", {}, h("p", { class: "status" }, t("Loading…")));
     this.desk = h("div", { class: "desk-tools" });
     root.append(
-      h("section", { class: "page-head" }, h("div", {}, h("h1", {}, "History"), h("p", { class: "lede wide" }, "Tests saved on this server, newest first. Browser runs save automatically; use texas2step run --save from the CLI.")), this.desk),
+      h("section", { class: "page-head" }, h("div", {}, h("h1", {}, t("History")), h("p", { class: "lede wide" }, t("Tests saved on this server, newest first. Browser runs save automatically; use texas2step run --save from the CLI."))), this.desk),
       this.body,
     );
     if (this.app.pages.has("test")) this.desk.append(this.opener());
@@ -35,8 +37,8 @@ export class HistoryView implements View {
 
   /** Opens a result by the ID a caller reads out; case and spaces don't matter. */
   private opener(): HTMLFormElement {
-    const input = h("input", { class: "code-input small", type: "text", placeholder: "Result ID", "aria-label": "Result ID", autocomplete: "off", autocapitalize: "none", spellcheck: "false", required: true });
-    const form = h("form", { class: "desk-open" }, input, h("button", { class: "btn small", type: "submit" }, "Open"));
+    const input = h("input", { class: "code-input small", type: "text", placeholder: t("Result ID"), "aria-label": t("Result ID"), autocomplete: "off", autocapitalize: "none", spellcheck: "false", required: true });
+    const form = h("form", { class: "desk-open" }, input, h("button", { class: "btn small", type: "submit" }, t("Open")));
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const id = input.value.trim().replace(/\s+/g, "");
@@ -60,12 +62,12 @@ export class HistoryView implements View {
     // A daily code changes within the day: its weekday says when. A weekly or monthly one
     // can be a week or weeks off, so its date too.
     const date: Intl.DateTimeFormatOptions = code.interval === "daily" ? {} : { month: "short", day: "numeric" };
-    const at = (iso: string) => new Date(iso).toLocaleString([], { weekday: "short", ...date, hour: "numeric", minute: "2-digit", timeZone: code.timezone, timeZoneName: "short" });
-    const changes = code.changes_at ? `changes ${at(code.changes_at)}` : "fixed";
-    const until = code.previous_until === code.changes_at ? "then" : at(code.previous_until ?? "");
-    const before = code.previous && code.previous_until ? ` · ${code.previous} still works until ${until}` : "";
+    const at = (iso: string) => new Date(iso).toLocaleString(formatLocale, { weekday: "short", ...date, hour: "numeric", minute: "2-digit", timeZone: code.timezone, timeZoneName: "short" });
+    const changes = code.changes_at ? t("changes {0}", at(code.changes_at)) : t("fixed");
+    const until = code.previous_until === code.changes_at ? t("then") : at(code.previous_until ?? "");
+    const before = code.previous && code.previous_until ? t(" · {0} still works until {1}", code.previous, until) : "";
     desk.querySelector(".desk-code")?.remove();
-    desk.prepend(h("p", { class: "desk-code", title: `The code visitors enter (${code.interval}, ${code.timezone})` }, "Access code ", codeChip(code.code, "The code visitors enter."), h("span", { class: "cell-sub" }, ` ${changes}${before}`)));
+    desk.prepend(h("p", { class: "desk-code", title: t("The code visitors enter ({0}, {1})", knownText(code.interval), code.timezone) }, t("Access code "), codeChip(code.code, t("The code visitors enter.")), h("span", { class: "cell-sub" }, ` ${changes}${before}`)));
   }
 
   private async load(body: HTMLElement): Promise<void> {
@@ -73,14 +75,14 @@ export class HistoryView implements View {
     try {
       results = (await this.app.origin.json<{ results: ResultSummary[] }>("/results?limit=200")).results;
     } catch (err) {
-      body.replaceChildren(h("p", { class: "status" }, `History is unavailable: ${err instanceof Error ? err.message : String(err)}`));
+      body.replaceChildren(h("p", { class: "status" }, t("History is unavailable: {0}", errorText(err))));
       this.refused(err);
       return;
     }
     clear(body);
     if (!results.length) {
-      const run = this.app.pages.has("test") ? h("a", { href: "/", "data-link": true, class: "btn primary" }, "Run the first one") : null;
-      body.append(h("div", { class: "card empty-card" }, h("p", {}, "No saved tests yet."), run));
+      const run = this.app.pages.has("test") ? h("a", { href: "/", "data-link": true, class: "btn primary" }, t("Run the first one")) : null;
+      body.append(h("div", { class: "card empty-card" }, h("p", {}, t("No saved tests yet.")), run));
       return;
     }
     if (results.length > 1) body.append(this.trend([...results].reverse()));
@@ -111,7 +113,7 @@ export class HistoryView implements View {
           h(
             "table",
             { class: "table data" },
-            h("thead", {}, h("tr", {}, ...["When", "Server", "Client", "Download", "Upload", "Latency", "Jitter", "Loss", "Traffic", "Via"].map((c, i) => h("th", { scope: "col", class: i >= 3 && i <= 8 ? "num" : "", title: c === "Traffic" ? TRAFFIC_NOTE : null }, c)))),
+            h("thead", {}, h("tr", {}, ...(["When", "Server", "Client", "Download", "Upload", "Latency", "Jitter", "Loss", "Traffic", "Via"] as const).map((c, i) => h("th", { scope: "col", class: i >= 3 && i <= 8 ? "num" : "", title: c === "Traffic" ? TRAFFIC_NOTE : null }, t(c))))),
             h("tbody", {}, ...rows),
           ),
         ),
@@ -125,10 +127,10 @@ export class HistoryView implements View {
   }
 
   private trend(results: ResultSummary[]): HTMLElement {
-    const plot = h("div", { class: "chart-plot", role: "img", "aria-label": "Download and upload across saved tests" });
+    const plot = h("div", { class: "chart-plot", role: "img", "aria-label": t("Download and upload across saved tests") });
     const series = [
-      { key: "download_mbps" as const, label: "Download", color: "var(--dl)" },
-      { key: "upload_mbps" as const, label: "Upload", color: "var(--ul)" },
+      { key: "download_mbps" as const, label: t("Download"), color: "var(--dl)" },
+      { key: "upload_mbps" as const, label: t("Upload"), color: "var(--ul)" },
     ];
     onResize(plot, (W) => {
       const H = 200;
@@ -143,7 +145,7 @@ export class HistoryView implements View {
       const span = results[results.length - 1]!.created_at - results[0]!.created_at;
       const label = (i: number) => {
         const d = new Date(results[i]!.created_at * 1000);
-        return span < 86400 ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        return span < 86400 ? d.toLocaleTimeString(formatLocale, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(formatLocale, { month: "short", day: "numeric" });
       };
       svg.append(axisX(x, H - m.bottom, label));
       for (const sr of series) {
@@ -172,7 +174,7 @@ export class HistoryView implements View {
     return h(
       "section",
       { class: "card chart-card" },
-      h("header", { class: "card-head" }, h("h2", {}, "Throughput trend"), h("p", {}, "Stable download and upload rate of each saved test.")),
+      h("header", { class: "card-head" }, h("h2", {}, t("Throughput trend")), h("p", {}, t("Stable download and upload rate of each saved test."))),
       h("div", { class: "chart" }, legend(series.map((sr) => ({ label: sr.label, color: sr.color, shape: "line" as const }))), plot),
     );
   }

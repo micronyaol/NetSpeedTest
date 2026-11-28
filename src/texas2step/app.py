@@ -25,7 +25,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
 from . import __version__, clients, cpu, page, traffic
-from .access import Codes, is_internal, read_key
+from .access import Codes, is_internal, read_key, valid_result_link
 from .api import routers
 from .api.access import given_pass, log_support, support_phrase
 from .api.meta import client_address, http_version, shows_version
@@ -183,9 +183,9 @@ class ForwardedPrefix:
 class AccessGate:
     """Asks visitors from outside ``internal_networks`` for an access pass before tests,
     when ``access_code`` is on, and keeps the service desk's functions to those networks
-    when they are set, but for the few a support pass opens (docs/access.md). It sits
-    inside CORSMiddleware, so a page on another server can read the refusal. Raw ASGI,
-    like TimingAllowOrigin.
+    when they are set, except for support passes and signed links to individual results
+    (docs/access.md). It sits inside CORSMiddleware, so a page on another server can read
+    the refusal. Raw ASGI, like TimingAllowOrigin.
     """
 
     # /access/peer checks its caller itself: an address in access_peer_networks and a
@@ -209,6 +209,9 @@ class AccessGate:
     # any separators (store.get), so the journal's line for it stays one line.
     SUPPORT_PAGES = re.compile(r"/history|/r/[^/]+")
     SUPPORT_API = re.compile(r"/api/v1/results(?:/[ -.0-~]{1,64})?|/api/v1/access/code")
+    # The result page itself contains no result data; its API read needs the signed token.
+    PUBLIC_RESULT_PAGE = re.compile(r"/r/[^/]+")
+    PUBLIC_RESULT_API = re.compile(r"/api/v1/results/([^/]+)")
 
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app = app
@@ -235,8 +238,17 @@ class AccessGate:
         ip, _ = client_address(conn)
         inside = is_internal(ip, networks)
         method = scope.get("method", "GET")
+        public_result_page = (
+            scope["type"] == "http"
+            and self.settings.public_result_links
+            and method == "GET"
+            and self.PUBLIC_RESULT_PAGE.fullmatch(path) is not None
+        )
+        public_result = self.public_result_read(conn, method, path)
         support = None  # the support phrase whose pass opens this desk-only request
-        if networks and not inside and self.desk_only(method, path):
+        if networks and not inside and self.desk_only(method, path) and not (
+            public_result_page or public_result
+        ):
             # Not found, as without support phrases, to anyone a support pass doesn't let
             # in: never an answer that tells a support pass from another, or from none.
             read = scope["type"] == "http" and method == "GET"
@@ -258,7 +270,11 @@ class AccessGate:
         # Pages need no pass: each is the same app as /, which asks for the code itself,
         # and everything it fetches or opens needs one.
         needs_pass = (
-            codes and not inside and path.startswith("/api/v1/") and path not in self.PUBLIC
+            codes
+            and not inside
+            and path.startswith("/api/v1/")
+            and path not in self.PUBLIC
+            and not public_result
         )
         # A pass issued before passes were last ended, or from a network blocked by hand,
         # is no pass: the page drops it and asks for the code, which a blocked network
@@ -271,6 +287,18 @@ class AccessGate:
             await self._refuse(scope, receive, send, 401, "access code required")
             return
         await self.app(scope, receive, send)
+
+    def public_result_read(self, conn: HTTPConnection, method: str, path: str) -> bool:
+        match = self.PUBLIC_RESULT_API.fullmatch(path)
+        if not self.settings.public_result_links or method != "GET" or match is None:
+            return False
+        key = conn.app.state.result_link_key
+        return key is not None and valid_result_link(
+            key,
+            self.settings.server_id,
+            match.group(1),
+            conn.headers.get("x-texas2step-result-link", ""),
+        )
 
     @staticmethod
     def cross_site(conn: HTTPConnection, method: str) -> bool:
@@ -517,7 +545,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             meter.close()
 
     app = FastAPI(
-        title="texas2step",
+        title=settings.brand_name,
         version=__version__,
         summary="Throughput, latency, jitter and packet-loss measurement between endpoints.",
         docs_url=None,  # both served below
@@ -528,6 +556,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.codes = Codes.load(settings)
     app.state.issuer = app.state.codes or key_only(settings)  # passes for /measure (api/measure.py)
+    app.state.result_link_key = (
+        app.state.issuer.key if settings.public_result_links and app.state.issuer else None
+    )
+    if settings.public_result_links and app.state.result_link_key is None:
+        app.state.result_link_key = read_key(settings.access_key_file)
     app.state.lockouts = None
     if app.state.codes is not None:  # opened here, so a file that can't be used stops the start
         app.state.lockouts = LockoutStore(
@@ -669,5 +702,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/favicon.svg", include_in_schema=False)
     async def favicon() -> FileResponse:
         return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
+
+    @app.get("/favicon.png", include_in_schema=False)
+    async def favicon_png() -> FileResponse:
+        return FileResponse(STATIC / "favicon.png", media_type="image/png")
 
     return app

@@ -6,7 +6,7 @@ fills in what only it knows:
 - the path prefix it is published under (``<base href>``),
 - the version (read by the UI from a meta tag),
 - the site's default theme, and which pages and header controls it shows, and which of
-  the desk's pages a support pass shows,
+  the desk's pages a support pass shows, and whether signed result links are enabled,
 - the branding: name, logo, organization, links, notice, the organization's own footer
   and the footer's bottom line (organization, links, credit, tagline),
 - whether this visitor's access code screen shows the code box alone.
@@ -24,11 +24,11 @@ import re
 from html import escape
 from pathlib import Path
 
-from .config import FOOTER_LINK, PAGES, Settings
+from .config import FOOTER_LINK, PAGES, THEMES, Settings
 
 log = logging.getLogger(__name__)
 
-DEFAULT_NAME = "texas2step"
+DEFAULT_NAME = "NetSpeedTest"
 PROJECT_URL = "https://robert-patrick-texas.github.io/texas2step/"
 LOGO_TYPES = {
     ".svg": "image/svg+xml",
@@ -75,8 +75,8 @@ class Shell:
 
     @property
     def icon(self) -> str:
-        """The browser tab's icon, relative to the site: the logo, or texas2step's star."""
-        return f"brand/logo?v={self.logo_version}" if self.logo_version else "favicon.svg"
+        """The browser tab's icon, relative to the site: the logo, or the default mark."""
+        return f"brand/logo?v={self.logo_version}" if self.logo_version else "favicon.png"
 
     def render(
         self,
@@ -101,8 +101,12 @@ class Shell:
             1,
         )
         root = ['lang="en"']
+        if s.public_result_links:
+            root.append("data-public-result-links")
         if s.default_theme != "system":
             root.append(f'data-default-theme="{s.default_theme}"')
+        if s.available_themes != list(THEMES):
+            root.append(f'data-theme-options="{" ".join(s.available_themes)}"')
         # How long Monitor and Diag may run, where the site limits them (ui/runtime.ts).
         if s.page_monitor_max_runtime:
             root.append(f'data-monitor-max="{s.page_monitor_max_runtime}"')
@@ -129,8 +133,8 @@ class Shell:
         page = page.replace('<html lang="en">', f"<html {' '.join(root)}>", 1)
         if s.brand_name != DEFAULT_NAME:
             name = escape(s.brand_name)
-            page = page.replace("<title>texas2step</title>", f"<title>{name}</title>", 1)
-            page = page.replace('aria-label="texas2step home"', f'aria-label="{name} home"', 1)
+            page = page.replace("<title>NetSpeedTest</title>", f"<title>{name}</title>", 1)
+            page = page.replace('aria-label="NetSpeedTest home"', f'aria-label="{name} home"', 1)
             page = _fill(page, "name", f'<span class="brand-word">{name}</span>')
         if not s.header_logo:
             page = _fill(page, "mark", "")
@@ -139,7 +143,7 @@ class Shell:
             page = _fill(page, "mark", mark)
         if self.logo_version:  # the tab's icon, shown in the header or not
             page = page.replace(
-                '<link rel="icon" href="favicon.svg" type="image/svg+xml" />',
+                '<link rel="icon" href="favicon.png" type="image/png" sizes="512x512" />',
                 f'<link rel="icon" href="{self.icon}" type="{self.logo_type}" />',
                 1,
             )
@@ -167,7 +171,7 @@ class Shell:
         return f'<footer class="footer">{body}</footer>' if body else ""
 
     def _credit(self) -> str:
-        """The footer's "texas2step <version>": a link to the project, plain text, or none.
+        """The footer's product credit: a link, plain text, or none.
         The page writes the version in."""
         s = self.settings
         if s.brand_credit == "none":
@@ -175,10 +179,14 @@ class Shell:
         powered = (
             '<span class="footer-powered">Powered by</span>' if s.brand_name != DEFAULT_NAME else ""
         )
+        credit = DEFAULT_NAME if s.brand_name == DEFAULT_NAME else "texas2step"
         if s.brand_credit == "text":
-            return f'{powered}<span id="footer-version">texas2step</span>'
+            return f'{powered}<span id="footer-version" data-credit-name="{credit}">{credit}</span>'
         new_tab = 'target="_blank" rel="noopener"'
-        return f'{powered}<a id="footer-version" href="{PROJECT_URL}" {new_tab}>texas2step</a>'
+        return (
+            f'{powered}<a id="footer-version" data-credit-name="{credit}" '
+            f'href="{PROJECT_URL}" {new_tab}>{credit}</a>'
+        )
 
     def _own_footer(self) -> str:
         """The organization's footer: its text on the left, its links on the right."""

@@ -91,7 +91,7 @@ def proxy_problem(url: str) -> str:
 class Settings:
     # Identity of this server, shown in the UI and returned by /api/v1/info.
     server_id: str = "local"
-    server_name: str = "texas2step"
+    server_name: str = "NetSpeedTest"
     server_location: str = ""
     # Optional single-family hostnames for this server (enables the IPv4/IPv6 switch).
     server_url_v4: str = ""
@@ -216,8 +216,11 @@ class Settings:
     access_lockout_hook: str = ""
     # The organization's own networks (addresses or CIDR blocks): no code is asked there,
     # and only they get saved results, the API explorer and the server-side measurements;
-    # a support phrase opens History and saved results too (docs/access.md).
+    # a support phrase opens History and saved results too. Signed result links are a
+    # separate opt-in (docs/access.md).
     internal_networks: list[str] = field(default_factory=list)
+    # Signed, per-result links may be opened outside internal_networks.
+    public_result_links: bool = False
 
     # A cap on the traffic tests move, for servers whose traffic is billed (docs/traffic.md):
     # gigabytes (10^9 bytes) a day and a month, 0 for none. Days begin at midnight in
@@ -266,10 +269,10 @@ class Settings:
     locations: list[Location] = field(default_factory=list)
 
     # Branding of the web UI.
-    brand_name: str = "texas2step"
+    brand_name: str = "NetSpeedTest"
     brand_organization: str = ""
     brand_url: str = ""  # the organization's website; its name links there
-    brand_logo: str = ""  # an SVG, PNG, JPEG or WebP file shown in place of the star mark
+    brand_logo: str = ""  # an SVG, PNG, JPEG or WebP file shown in place of the network mark
     brand_notice: str = ""  # a line across the top of every page, e.g. an acceptable-use notice
     brand_links: list[Link] = field(default_factory=list)
     # The organization's own footer: its text, line by line, with [label](url) links in it,
@@ -277,7 +280,8 @@ class Settings:
     brand_footer: str = ""
     brand_footer_links: list[Link] = field(default_factory=list)
     default_theme: str = "system"  # one of THEMES; visitors can still pick another
-    # The footer's "texas2step <version>": linked to the project's site, plain text, or none.
+    available_themes: list[str] = field(default_factory=lambda: list(THEMES))
+    # The default NetSpeedTest credit; custom brands get texas2step's version credit.
     brand_credit: str = "link"
     # The line that ends the footer's bottom line; "" for none.
     brand_tagline: str = "Measurements run in your browser against the selected server"
@@ -314,6 +318,18 @@ class Settings:
             )
         if self.default_theme not in THEMES:
             raise ValueError(f"default_theme: expected one of {', '.join(THEMES)}")
+        if not self.available_themes:
+            raise ValueError("available_themes: keep at least one theme")
+        if len(self.available_themes) != len(dict.fromkeys(self.available_themes)):
+            raise ValueError("available_themes: themes must be unique")
+        unknown_themes = [theme for theme in self.available_themes if theme not in THEMES]
+        if unknown_themes:
+            raise ValueError(
+                f"available_themes: expected themes from {', '.join(THEMES)}; "
+                f"got {unknown_themes!r}"
+            )
+        if self.default_theme not in self.available_themes:
+            raise ValueError("default_theme: must be listed in available_themes")
         if self.monitor_profile not in MONITOR_PROFILES:
             raise ValueError(f"monitor_profile: expected one of {', '.join(MONITOR_PROFILES)}")
         for name, offered in (("voice", self.monitor_voice), ("video", self.monitor_video)):
@@ -387,6 +403,8 @@ class Settings:
                 "internal_networks: keep page_test, page_monitor or page_diag shown, "
                 "for visitors from outside them"
             )
+        if self.public_result_links and not self.results_enabled:
+            raise ValueError("public_result_links: needs results_enabled = true")
         for name in ("traffic_day_gb", "traffic_month_gb"):
             if not 0 <= getattr(self, name) <= 1_000_000:
                 raise ValueError(f"{name}: expected 0 (no limit) to 1000000 gigabytes")

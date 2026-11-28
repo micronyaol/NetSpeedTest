@@ -8,6 +8,12 @@ no user names or passwords. The desk's own tools stay on your networks: saved re
 member working from elsewhere enters a [support phrase](#support-phrases), which opens
 History, its saved results and the code, but none of the desk's other tools.
 
+With `public_result_links = true`, a signed link can open one saved result from outside
+`internal_networks`, without opening History or the result list. The link's token is
+bound to that result and this server; treat the complete link like a password. It uses
+the server's access key and stops working if that key changes.
+The token is kept in the URL fragment and sent to the server only in a request header.
+
 ## How it fits together
 
 * **One address to give out.** Callers open one server's page, such as

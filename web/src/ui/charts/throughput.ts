@@ -1,8 +1,9 @@
 // Throughput over time: download, upload and one stream's download on one Mbps axis,
 // ramp-up shaded, and a mark where a rate limit set in.
+import { t } from "../i18n";
 import type { Direction, RateLimit } from "../../types";
 import { clear, h, onResize, pointerIn, s } from "../dom";
-import { mbpsTick, rate, text } from "../format";
+import { fixed, mbpsTick, rate, text } from "../format";
 import { hideTip, showTip } from "../tooltip";
 import { areaPath, axisX, gridY, legend, linear, linePath } from "./common";
 
@@ -17,7 +18,7 @@ export interface ThroughputSeries {
 
 export type Series = Direction | "one";
 
-const LABEL: Record<Series, string> = { download: "Download", upload: "Upload", one: "One stream" };
+const LABEL: Record<Series, string> = { download: t("Download"), upload: t("Upload"), one: t("One stream") };
 const COLOR: Record<Series, string> = { download: "var(--dl)", upload: "var(--ul)", one: "var(--dl)" };
 const ORDER: Series[] = ["download", "one", "upload"]; // for the stable rates' labels
 const LABEL_STEP = 15; // baseline to baseline for the 12px direct labels
@@ -33,7 +34,7 @@ export class ThroughputChart {
   private width = 0;
 
   constructor() {
-    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": "Throughput over time" });
+    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": t("Throughput over time") });
     this.key = h("div", {});
     this.el = h("div", { class: "chart" }, this.key, this.plot);
     onResize(this.plot, (w) => {
@@ -56,9 +57,9 @@ export class ThroughputChart {
   private render(): void {
     this.key.replaceChildren(
       legend([
-        { label: "Download", color: COLOR.download, shape: "line" },
-        ...(this.data.one ? [{ label: "One stream", color: COLOR.one, shape: "dash" as const }] : []),
-        { label: "Upload", color: COLOR.upload, shape: "line" },
+        { label: t("Download"), color: COLOR.download, shape: "line" },
+        ...(this.data.one ? [{ label: t("One stream"), color: COLOR.one, shape: "dash" as const }] : []),
+        { label: t("Upload"), color: COLOR.upload, shape: "line" },
       ]),
     );
     const W = this.width;
@@ -77,11 +78,11 @@ export class ThroughputChart {
     const warm = Math.max(0, ...series.map(([, d]) => d.warmupS));
     if (warm > 0) {
       svg.append(s("rect", { x: x(0), y: m.top, width: x(warm) - x(0), height: H - m.bottom - m.top, class: "warmup" }));
-      svg.append(s("text", { x: x(0) + 8, y: m.top + 14, class: "annot" }, "ramp-up, excluded"));
+      svg.append(s("text", { x: x(0) + 8, y: m.top + 14, class: "annot" }, t("ramp-up, excluded")));
     }
     if (series.length) {
       svg.append(gridY(y, m.left, W - m.right, mbpsTick));
-      svg.append(axisX(x, H - m.bottom, (v) => `${v}s`));
+      svg.append(axisX(x, H - m.bottom, (v) => t("{0}s", v)));
     } else {
       svg.append(s("line", { x1: m.left, x2: W - m.right, y1: y(0), y2: y(0), class: "baseline" }));
     }
@@ -114,7 +115,7 @@ export class ThroughputChart {
       const right = lx + 5 + LIMIT_LABEL <= W - m.right;
       const from = right ? lx + 5 : first.lx - 5 - LIMIT_LABEL;
       const row = warm > 0 && from < x(0) + 8 + RAMP_LABEL ? 1 : 0;
-      svg.append(s("text", { x: right ? lx + 5 : first.lx - 5, y: m.top + 14 + row * 15, class: "annot", "text-anchor": right ? "start" : "end" }, "rate limit"));
+      svg.append(s("text", { x: right ? lx + 5 : first.lx - 5, y: m.top + 14 + row * 15, class: "annot", "text-anchor": right ? "start" : "end" }, t("rate limit")));
     });
 
     // Each stable rate is labelled just above its line, Download first. A later label that
@@ -138,12 +139,12 @@ export class ThroughputChart {
     const dots = s("g", {});
     const hit = s("rect", { x: m.left, y: m.top, width: W - m.left - m.right, height: H - m.top - m.bottom, class: "hit" });
     hit.addEventListener("pointermove", (ev) => {
-      const t = Math.max(0, ((pointerIn(ev, svg, W).x - m.left) / (W - m.left - m.right)) * duration);
+      const at = Math.max(0, ((pointerIn(ev, svg, W).x - m.left) / (W - m.left - m.right)) * duration);
       const rows = [];
       clear(dots);
       let px = 0;
       for (const [dir, d] of series) {
-        const i = Math.min(d.timeline.length - 1, Math.floor((t * 1000) / d.binMs));
+        const i = Math.min(d.timeline.length - 1, Math.floor((at * 1000) / d.binMs));
         const v = d.timeline[i];
         if (v === undefined) continue;
         px = x(((i + 0.5) * d.binMs) / 1000);
@@ -154,7 +155,7 @@ export class ThroughputChart {
       cross.setAttribute("x1", String(px));
       cross.setAttribute("x2", String(px));
       cross.setAttribute("visibility", "visible");
-      showTip(ev.clientX, ev.clientY, `${t.toFixed(1)}s`, rows);
+      showTip(ev.clientX, ev.clientY, t("{0}s", fixed(at, 1)), rows);
     });
     hit.addEventListener("pointerleave", () => {
       cross.setAttribute("visibility", "hidden");
@@ -164,7 +165,7 @@ export class ThroughputChart {
     svg.append(cross, dots, hit);
 
     if (!series.length) {
-      svg.append(s("text", { x: W / 2, y: H / 2, class: "empty", "text-anchor": "middle" }, "Run a test to see throughput over time"));
+      svg.append(s("text", { x: W / 2, y: H / 2, class: "empty", "text-anchor": "middle" }, t("Run a test to see throughput over time")));
     }
     clear(this.plot);
     this.plot.append(svg);

@@ -1,5 +1,6 @@
 // Latency distribution: one strip per condition (idle, loaded by download, loaded by
 // upload) on a shared log axis, with the interquartile box and median marked.
+import { t } from "../i18n";
 import type { LatencyStats } from "../../types";
 import { clear, h, onResize, pointerIn, s } from "../dom";
 import { ms, text } from "../format";
@@ -9,9 +10,9 @@ import { hashJitter, log125 } from "./common";
 export type LatencyKind = "idle" | "download" | "upload";
 
 const ROWS: { kind: LatencyKind; label: string; color: string }[] = [
-  { kind: "idle", label: "Idle", color: "var(--idle)" },
-  { kind: "download", label: "During download", color: "var(--dl)" },
-  { kind: "upload", label: "During upload", color: "var(--ul)" },
+  { kind: "idle", label: t("Idle"), color: "var(--idle)" },
+  { kind: "download", label: t("During download"), color: "var(--dl)" },
+  { kind: "upload", label: t("During upload"), color: "var(--ul)" },
 ];
 
 export class LatencyChart {
@@ -23,7 +24,7 @@ export class LatencyChart {
   private pending = 0;
 
   constructor() {
-    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": "Latency distribution, idle and under load" });
+    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": t("Latency distribution, idle and under load") });
     this.el = h("div", { class: "chart" }, this.plot);
     onResize(this.plot, (w) => {
       this.width = w;
@@ -66,12 +67,12 @@ export class LatencyChart {
 
     const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "chart-svg" });
     const axis = s("g", { class: "axis" });
-    for (const t of x.ticks) {
-      const px = x(t);
+    for (const tick of x.ticks) {
+      const px = x(tick);
       axis.append(s("line", { x1: px, x2: px, y1: m.top, y2: H - m.bottom, class: "grid" }));
-      axis.append(s("text", { x: px, y: H - m.bottom + 18, class: "tick", "text-anchor": "middle" }, t >= 1000 ? `${t / 1000}s` : String(t)));
+      axis.append(s("text", { x: px, y: H - m.bottom + 18, class: "tick", "text-anchor": "middle" }, tick >= 1000 ? t("{0}s", tick / 1000) : String(tick)));
     }
-    axis.append(s("text", { x: narrow ? m.left : 0, y: H - m.bottom + (narrow ? 34 : 18), class: "tick unit", "text-anchor": "start" }, "ms, log scale"));
+    axis.append(s("text", { x: narrow ? m.left : 0, y: H - m.bottom + (narrow ? 34 : 18), class: "tick unit", "text-anchor": "start" }, t("ms, log scale")));
     svg.append(axis);
 
     ROWS.forEach((row, r) => {
@@ -104,9 +105,9 @@ export class LatencyChart {
         data.forEach((v, i) => {
           if (Math.abs(x(v) - px) < Math.abs(x(data[best]!) - px)) best = i;
         });
-        const rows = [{ value: text(ms(data[best]!)), label: `sample ${best + 1} of ${data.length}`, color: row.color, shape: "dot" as const }];
-        if (st?.median != null) rows.push({ value: text(ms(st.median)), label: "median", color: row.color, shape: "dot" as const });
-        if (st?.jitter != null) rows.push({ value: text(ms(st.jitter)), label: "jitter", color: row.color, shape: "dot" as const });
+        const rows = [{ value: text(ms(data[best]!)), label: t("sample {0} of {1}", best + 1, data.length), color: row.color, shape: "dot" as const }];
+        if (st?.median != null) rows.push({ value: text(ms(st.median)), label: t("median"), color: row.color, shape: "dot" as const });
+        if (st?.jitter != null) rows.push({ value: text(ms(st.jitter)), label: t("jitter"), color: row.color, shape: "dot" as const });
         showTip(ev.clientX, ev.clientY, row.label, rows);
       });
       hit.addEventListener("pointerleave", hideTip);

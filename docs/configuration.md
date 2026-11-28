@@ -19,7 +19,7 @@ file up to date with the new version's template and keeps your values; see
 | Setting | Default | Meaning |
 |---|---|---|
 | `server_id` | `local` | Short identifier stored with results |
-| `server_name` | `texas2step` | Display name |
+| `server_name` | `NetSpeedTest` | Display name |
 | `server_location` | `""` | Free text, e.g. `Dallas, TX` |
 | `server_url_v4` / `server_url_v6` | `""` | IPv4-only / IPv6-only base URLs for this server; they add the header's IP drop-down. See [IPv4 and IPv6](#ipv4-and-ipv6). |
 | `server_url_v4_http1` / `server_url_v4_http3` / `server_url_v6_http1` / `server_url_v6_http3` | `""` | Single-family base URLs that serve only HTTP/1.1, or offer HTTP/3, for Diag's rows of those versions. See [HTTP versions](#http-versions). |
@@ -68,6 +68,7 @@ file up to date with the new version's template and keeps your values; see
 | `access_peer_networks` | `[]` | The addresses the other servers' requests come from: their lockouts are taken only from there, and only signed with the shared key |
 | `access_lockout_hook` | `""` | The full path of a program run on each lockout, block and clear here, as the service's user; see [A hook for anything else](access.md#a-hook-for-anything-else) |
 | `internal_networks` | `[]` | Your own networks, as addresses or CIDR blocks: no code is asked there, and only they get History, the API tab, saved results, the API explorer and `/api/v1/measure/*`, except that a [support phrase](access.md#support-phrases) opens History and saved results from elsewhere |
+| `public_result_links` | `false` | Allow a signed link to open exactly one saved result outside `internal_networks`; the result list, History, API explorer and other desk functions remain restricted. Requires the access key and `results_enabled = true`. |
 | `traffic_day_gb` | 0 | Gigabytes (10^9 bytes) the tests may move in a day before new tests are refused until midnight in `access_timezone`; 0 for no limit. See [Traffic limits](traffic.md). |
 | `traffic_month_gb` | 0 | The same for a calendar month |
 | `traffic_counts` | `both` | What counts: `sent` (the visitors' downloads, which clouds such as AWS, Azure and Google Cloud bill), `received` (their uploads) or `both` |
@@ -84,21 +85,22 @@ file up to date with the new version's template and keeps your values; see
 | `device_check` | true | The Test page times how late it runs during each phase, and how full its download reads come. |
 | `device_details` | true | Chromium's long tasks, CPU pressure and the browser's cores are saved with results, which anyone with a Result ID can open. |
 | `device_bound_percent` | 10 | A download held back this share of its time or more reads "Device-bound"; 0 never does; up to 100. |
-| `brand_name` | `texas2step` | Name in the header and the browser tab |
+| `brand_name` | `NetSpeedTest` | Name in the header and the browser tab |
 | `brand_organization` | `""` | Organization shown beside the name and in the footer |
 | `brand_url` | `""` | The organization's website; the organization name links to it |
-| `brand_logo` | `""` | Path to an SVG, PNG, JPEG or WebP file shown in place of the star |
+| `brand_logo` | `""` | Path to an SVG, PNG, JPEG or WebP file shown in place of the generated network icon |
 | `brand_notice` | `""` | A line of text across the top of every page |
 | `brand_links` | `[]` | Links in the header and footer, as `[[brand_links]]` tables (TOML only) |
 | `brand_footer` | `""` | Your own footer's text, near the bottom of every page: each line a line, a blank line a new paragraph, and `[label](url)` a link. See [Branding and themes](#branding-and-themes). |
 | `brand_footer_links` | `[]` | Your own footer's links, beside its text, as `[[brand_footer_links]]` tables (TOML only) |
-| `brand_credit` | `link` | The footer's "texas2step &lt;version&gt;": `link` to the project's site, plain `text`, or `none` to leave the project's name and version out of the footer |
+| `available_themes` | all themes | Themes in the picker; any non-empty subset of `system`, `light`, `dark`, `america`, `energy`, `federal`, `military` and `texas`. `default_theme` must be one of them. |
+| `brand_credit` | `link` | Link the version credit to the project site, show it as plain `text`, or set `none` to omit it. The default brand shows "NetSpeedTest &lt;version&gt;"; custom brands show "Powered by texas2step". |
 | `brand_tagline` | `Measurements run in your browser against the selected server` | The words that end the footer's bottom line; `""` for none |
 | `default_theme` | `system` | `system`, `light`, `dark`, `america`, `energy`, `federal`, `military` or `texas` |
-| `header_logo` | `true` | `false`: no logo left of the name (the star, or `brand_logo`). The name stays, and the logo is still the browser tab's icon. |
+| `header_logo` | `true` | `false`: no logo left of the name (the generated network icon, or `brand_logo`). The name stays, and the logo is still the browser tab's icon. |
 | `header_size` | `true` | `false`: no "Aa" page size picker, and every visitor gets 100%, whatever size they chose before |
 | `header_theme` | `true` | `false`: no theme picker, and every visitor gets `default_theme`, whatever theme they chose before |
-| `footer_line` | `true` | `false`: no bottom line (organization, links, "texas2step &lt;version&gt;", tagline). Your own footer (`brand_footer`) still shows. |
+| `footer_line` | `true` | `false`: no bottom line (organization, links, version credit, tagline). Your own footer (`brand_footer`) still shows. |
 
 ## Changing settings from the command line
 
@@ -138,14 +140,14 @@ sudo systemctl restart texas2step
 
 ## Branding and themes
 
-texas2step can carry your organization's identity instead of its own. All of it is
+NetSpeedTest can carry your organization's identity instead of its own. All of it is
 optional, and none of it changes what is measured.
 
 ```toml
 brand_name = "NetCheck"                       # header and browser tab
 brand_organization = "Acme IT"
 brand_url = "https://www.acme.example"        # "Acme IT" links here
-brand_logo = "/etc/texas2step/logo.svg"       # replaces the star mark
+brand_logo = "/etc/texas2step/logo.svg"       # replaces the generated network icon
 brand_notice = "Authorized use only. Activity on this system may be monitored."
 default_theme = "federal"
 # Your own footer, near the bottom of every page (before any [[table]], as TOML needs).
@@ -173,11 +175,9 @@ url = "https://www.acme.example/accessibility"
 * **Where it shows.** The name and logo lead the header. The organization sits beside them
   and opens its website in a new tab. `brand_links` appear in the header on wide screens
   and in the footer on every screen. The notice runs across the top of every page.
-  Once the site is renamed, the footer reads "Powered by texas2step". The footer's
-  "texas2step &lt;version&gt;" links to the project's site; `brand_credit = "text"` keeps the
-  words without the link, and `brand_credit = "none"` leaves the project's name, version
-  and "Powered by" out of the footer, for sites that carry only their own branding. The
-  version is still at `/api/v1/health`.
+  The default footer credit is "NetSpeedTest &lt;version&gt;". With a custom brand, it reads
+  "Powered by texas2step". `brand_credit = "text"` keeps the words without the link, and
+  `brand_credit = "none"` removes the credit. The version is still at `/api/v1/health`.
 * **Your own footer.** `brand_footer` and `[[brand_footer_links]]` add a footer of your
   own near the bottom of every page, the access-code screen included (unless
   `access_card_only` is on), above the line with the organization and the credit. texas2step lays it out the same way on every site and
@@ -193,7 +193,7 @@ url = "https://www.acme.example/accessibility"
   shape, up to 180 px wide. It is the browser tab's icon too, which browsers draw in a
   small square, where a square logo works best. The `texas2step` service user must be
   able to read the file (`/etc/texas2step/` is a good place). If the file is missing or
-  unreadable, the server logs a warning and keeps the star.
+  unreadable, the server logs a warning and keeps the generated network icon.
 * **The command line.** The API tab's examples and History's hint name the `texas2step`
   command, as it must be typed, on renamed sites too.
 * **Links** must start with `https://`, `http://`, `mailto:` or `tel:`, in
@@ -202,8 +202,9 @@ url = "https://www.acme.example/accessibility"
   `[[brand_footer_links]]` can only be set in the TOML file, not through environment
   variables.
 * **Themes.** Visitors choose from the palette button in the header, unless
-  `header_theme = false`. Their choice is remembered in their browser. `default_theme`
-  sets what a first-time visitor sees; `system` follows their light or dark OS setting.
+  `header_theme = false`. `available_themes` limits its choices; their choice is remembered
+  in the browser, and a saved choice no longer offered falls back to `default_theme`.
+  `default_theme` sets what a first-time visitor sees; `system` follows their light or dark OS setting.
 
   | Theme | Look |
   |---|---|
@@ -238,10 +239,10 @@ access_card_only = true # the code screen shows the code box alone
   chose before is ignored while its picker is off, but stays saved in their browser, so
   it comes back if you turn the picker on again. Phones never show the size picker, as
   they have pinch-zoom.
-* **The bottom line.** It reads, by default, "texas2step &lt;version&gt; · Measurements run in
+* **The bottom line.** It reads, by default, "NetSpeedTest &lt;version&gt; · Measurements run in
   your browser against the selected server", with the organization and `[[brand_links]]`
   first once they are set. `brand_tagline` changes its last words or, set to `""`,
-  removes them. `brand_credit` sets what happens to "texas2step &lt;version&gt;".
+  removes them. `brand_credit` sets how the version credit appears.
   `footer_line = false` removes the whole line. Your own footer (`brand_footer` and
   `[[brand_footer_links]]`) still shows; leave both empty too for a page with no footer.
 * **The code screen.** With [access codes](access.md) on, a visitor who needs the code

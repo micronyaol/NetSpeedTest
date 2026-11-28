@@ -3,6 +3,7 @@
 //
 // The size is CSS zoom on <body>, via --ui-zoom. An inline script in index.html applies
 // the saved size before first paint; this module takes over from there.
+import { t } from "./i18n";
 import { h } from "./dom";
 
 const KEY = "t2s.size";
@@ -44,10 +45,10 @@ function apply(size: number): void {
 /** The size drop-down, rendered into `root`. */
 export function mountSizePicker(root: HTMLElement): void {
   const current = saved();
-  const select = h("select", { class: "picker-select", "aria-label": "Page size" });
+  const select = h("select", { class: "picker-select", "aria-label": t("Page size") });
   for (const size of SIZES) {
     select.append(h("option", { value: String(size), selected: size === current }, `${Math.round(size * 100)}%`));
   }
   select.addEventListener("change", () => apply(parseFloat(select.value)));
-  root.append(h("label", { class: "picker size-picker", title: "Page size" }, h("span", { class: "picker-glyph", "aria-hidden": "true" }, "Aa"), select));
+  root.append(h("label", { class: "picker size-picker", title: t("Page size") }, h("span", { class: "picker-glyph", "aria-hidden": "true" }, "Aa"), select));
 }

@@ -1,6 +1,7 @@
 // The path between the two endpoints, drawn as a two-lane link: the upper lane carries
 // traffic server → you, the lower lane you → server. Particles follow what the test is
 // doing right now, so the page shows *where* the bytes are going, not only how many.
+import { t } from "./i18n";
 import { cssVar, h, reducedMotion, setText } from "./dom";
 import { isDarkTheme, onThemeChange } from "./theme";
 
@@ -51,9 +52,9 @@ export class LinkView {
     this.center = h("div", { class: "link-center" }, "");
     this.el = h(
       "section",
-      { class: "link card", "aria-label": "Connection between you and the server" },
+      { class: "link card", "aria-label": t("Connection between you and the server") },
       c.el,
-      h("div", { class: "link-wire" }, this.canvas, h("span", { class: "lane-label lane-down" }, "server → you"), h("span", { class: "lane-label lane-up" }, "you → server"), this.center),
+      h("div", { class: "link-wire" }, this.canvas, h("span", { class: "lane-label lane-down" }, t("server → you")), h("span", { class: "lane-label lane-up" }, t("you → server")), this.center),
       sv.el,
     );
     new ResizeObserver(() => this.resize()).observe(this.canvas);

@@ -1,9 +1,11 @@
 // Application shell: routing, theme, server selection and shared settings.
+import { t } from "./i18n";
 import { appPath, Endpoint, type Family, routeOf, setPage, whenDenied, whenRefused } from "../engine/net";
 import type { AccessPass, AccessStatus, Location, ServerInfo, WhoAmI } from "../types";
 import { Awake } from "./awake";
 import { $, clear, h, save, setText, store } from "./dom";
 import { admit, askOver, codeScreened, forgetPass, passHeld, sentence } from "./gate";
+import { localePicker, localizeShell } from "./language";
 import { mountSizePicker } from "./size";
 import { mountThemeMenu } from "./theme";
 
@@ -70,6 +72,8 @@ export class App {
   /** Whether this visitor's pass is a support phrase's (docs/access.md): History and saved
    * results from outside too, though not the rest of the desk's functions. */
   support = false;
+  /** Whether this site offers signed links to individual results. */
+  readonly publicResultLinks = "publicResultLinks" in document.documentElement.dataset;
   /** What this server said about the access code; null where it has none (or didn't say). */
   access: AccessStatus | null = null;
   settings: Settings;
@@ -91,7 +95,12 @@ export class App {
   /** Whether this visitor opens saved results (/r/<id>, share links): the desk, or a
    * support pass. */
   get results(): boolean {
-    return this.desk || this.support;
+    return this.desk || this.support || this.publicResultLinks;
+  }
+
+  private get sharedResultLink(): boolean {
+    const token = new URLSearchParams(window.location.hash.slice(1)).get("share");
+    return this.publicResultLinks && !!token && /^\/r\/[\w-]+$/.test(routeOf(window.location.pathname));
   }
 
   /**
@@ -104,6 +113,8 @@ export class App {
   }
 
   async start(): Promise<void> {
+    localizeShell();
+    $("#language-picker").append(localePicker());
     // Either picker is left out of the page where the site doesn't offer it.
     const size = document.getElementById("size-picker");
     if (size) mountSizePicker(size);
@@ -118,13 +129,19 @@ export class App {
       window.location.reload();
     });
     whenRefused((ep) => this.refusedBy(ep));
-    this.access = await admit(this.origin);
-    this.desk = this.access?.desk ?? true;
-    this.support = this.access?.support === true;
-    if (this.support) this.openSupportPages();
+    const sharedResultLink = this.sharedResultLink;
+    if (sharedResultLink) {
+      this.desk = false;
+      this.support = false;
+    } else {
+      this.access = await admit(this.origin);
+      this.desk = this.access?.desk ?? true;
+      this.support = this.access?.support === true;
+      if (this.support) this.openSupportPages();
+    }
     // The page leaves out its version until the code is in (it would help an attacker).
     const version = document.querySelector<HTMLMetaElement>('meta[name="texas2step-version"]');
-    if (version && !version.content) {
+    if (!sharedResultLink && version && !version.content) {
       try {
         version.content = (await this.origin.json<ServerInfo>("/info")).version ?? "";
       } catch {
@@ -141,7 +158,7 @@ export class App {
     window.addEventListener("popstate", () => this.render());
     clear($("#view")); // the access-code screen, where there was one
     this.render();
-    await this.loadLocations();
+    if (!sharedResultLink) await this.loadLocations();
   }
 
   /** Go to an in-app route such as "/monitor". */
@@ -170,7 +187,7 @@ export class App {
 
   /** The route and query shown in the address bar. */
   private address(): string {
-    return routeOf(window.location.pathname) + window.location.search;
+    return routeOf(window.location.pathname) + window.location.search + window.location.hash;
   }
 
   /**
@@ -203,7 +220,7 @@ export class App {
   }
 
   private match(route: string): (Route & { params: Record<string, string> }) | null {
-    const path = route.split("?")[0]!;
+    const path = route.split(/[?#]/, 1)[0]!;
     for (const r of this.routes) {
       if (!this.pages.has(r.page) || (r.open && !r.open())) continue;
       const match = r.pattern.exec(path);
@@ -364,7 +381,7 @@ export class App {
   /** The code asked for over the page, when the visitor chooses: true once it's in. */
   async enterCode(ep: Endpoint): Promise<boolean> {
     // The pass bought replaces the one held, on every server: a support pass's too.
-    const also = this.support ? "Any code but a support phrase closes History." : "";
+    const also = this.support ? t("Any code but a support phrase closes History.") : "";
     const got = this.took(await askOver(this.origin, this.over(ep), true, also));
     if (got && !this.info) await this.refreshFamily(); // the header's server, refused until now
     return got;
@@ -403,12 +420,12 @@ export class App {
    * for an IPv4-only name, of this server or another; nothing for one over both families.
    */
   private over(ep: Endpoint): string {
-    return ep.family ? `Over ${ep.family === "ipv4" ? "IPv4" : "IPv6"}, ` : "";
+    return ep.family ? t("Over {0}, ", ep.family === "ipv4" ? "IPv4" : "IPv6") : "";
   }
 
   /** What an address that refused the page says, for a page's status line. */
   needsCodeText(ep: Endpoint): string {
-    return sentence(this.over(ep), "this function is restricted.");
+    return sentence(this.over(ep), t("this function is restricted."));
   }
 
   async select(loc: Location | null): Promise<void> {
@@ -429,7 +446,9 @@ export class App {
     if (turn !== this.selecting) return;
     if (found) [this.info, this.whoami] = found;
     // A site with brand_credit = "none" has no credit in its footer.
-    setText(document.querySelector("#footer-version"), this.info?.version ? `texas2step ${this.info.version}` : "texas2step");
+    const credit = document.querySelector<HTMLElement>("#footer-version");
+    const creditName = credit?.dataset.creditName ?? "NetSpeedTest";
+    setText(credit, this.info?.version ? `${creditName} ${this.info.version}` : creditName);
     const picker = document.querySelector("#server-picker .picker-status");
     const code = !this.info && this.ep.needsCode; // up, but asks for the access code
     picker?.classList.toggle("down", !this.info && !code);
@@ -451,12 +470,12 @@ export class App {
     clear(root);
     const loc = this.selected;
     if (!loc?.url_v4 && !loc?.url_v6) return;
-    const select = h("select", { class: "picker-select", "aria-label": "Address family" });
+    const select = h("select", { class: "picker-select", "aria-label": t("Address family") });
     const current = this.familyFor(loc) ?? "auto";
     const choices: [Settings["family"], string, string][] = [
-      ["auto", "Auto", ""],
-      ["ipv4", "IPv4 only", loc.url_v4],
-      ["ipv6", "IPv6 only", loc.url_v6],
+      ["auto", t("Auto"), ""],
+      ["ipv4", t("IPv4 only"), loc.url_v4],
+      ["ipv6", t("IPv6 only"), loc.url_v6],
     ];
     for (const [value, label, url] of choices) {
       if (value === "auto" || url) select.append(h("option", { value, selected: value === current }, label));
@@ -466,7 +485,7 @@ export class App {
       this.saveSettings();
       void this.refreshFamily();
     });
-    root.append(h("label", { class: "picker family-picker", title: "Address family" }, h("span", { class: "picker-glyph", "aria-hidden": "true" }, "IP"), select));
+    root.append(h("label", { class: "picker family-picker", title: t("Address family") }, h("span", { class: "picker-glyph", "aria-hidden": "true" }, "IP"), select));
     this.fitHeader();
   }
 
@@ -489,15 +508,15 @@ export class App {
       root.append(
         h(
           "div",
-          { class: "picker single", title: "Test server" },
+          { class: "picker single", title: t("Test server") },
           h("span", { class: "picker-status" }),
-          h("span", { class: "picker-name" }, loc?.name ?? "This server"),
+          h("span", { class: "picker-name" }, loc?.name ?? t("This server")),
           loc?.location ? h("span", { class: "picker-loc" }, loc.location) : null,
         ),
       );
       return;
     }
-    const select = h("select", { class: "picker-select", "aria-label": "Test server" });
+    const select = h("select", { class: "picker-select", "aria-label": t("Test server") });
     for (const loc of this.locations) {
       const label = loc.location ? `${loc.name} — ${loc.location}` : loc.name;
       select.append(h("option", { value: loc.id, selected: loc.id === this.selected?.id }, label));

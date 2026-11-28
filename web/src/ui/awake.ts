@@ -2,13 +2,14 @@
 // screen goes off suspends the page, and a locked computer slows its timers, so either
 // would put gaps in the figures. Browsers let go of the lock whenever the page is out of
 // view, so it is asked for again when the page is back.
+import { t } from "./i18n";
 import type { App } from "./app";
 import { h } from "./dom";
 
 /** Whether this browser can keep the screen on: only over HTTPS (or from localhost). */
 export const canKeepAwake = "wakeLock" in navigator;
 
-const HINT = "Keeps the screen from dimming or turning off while Monitor or Diag is open and while a test runs, so the browser keeps measuring. Switching to another app or tab lets it sleep as usual.";
+const HINT = t("Keeps the screen from dimming or turning off while Monitor or Diag is open and while a test runs, so the browser keeps measuring. Switching to another app or tab lets it sleep as usual.");
 
 export class Awake {
   private holders = new Set<string>();
@@ -61,10 +62,10 @@ export class Awake {
 export function awakeSwitch(app: App): { el: HTMLElement; mark: () => void } | null {
   if (!canKeepAwake) return null;
   const values: [boolean, string][] = [
-    [true, "On"],
-    [false, "Off"],
+    [true, t("On")],
+    [false, t("Off")],
   ];
-  const group = h("div", { class: "seg", role: "radiogroup", "aria-label": "Keep screen on" });
+  const group = h("div", { class: "seg", role: "radiogroup", "aria-label": t("Keep screen on") });
   const mark = () => values.forEach(([v], i) => group.children[i]?.setAttribute("aria-checked", String(app.settings.keepAwake === v)));
   for (const [v, text] of values) {
     const b = h("button", { type: "button", role: "radio" }, text);
@@ -77,5 +78,5 @@ export function awakeSwitch(app: App): { el: HTMLElement; mark: () => void } | n
     group.append(b);
   }
   mark();
-  return { el: h("div", { class: "opt" }, h("span", { class: "opt-label", title: HINT }, "Keep screen on"), group), mark };
+  return { el: h("div", { class: "opt" }, h("span", { class: "opt-label", title: HINT }, t("Keep screen on")), group), mark };
 }

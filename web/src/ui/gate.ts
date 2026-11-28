@@ -2,9 +2,12 @@
 // asks visitors for the service desk's code, and again when the pass it bought runs out.
 // A visitor this server lets in without one can still be asked by another address the
 // page tests, such as this server's IPv4-only name: then over the page, in a dialog.
+import { t } from "./i18n";
 import { type Endpoint, setPass } from "../engine/net";
 import type { AccessPass, AccessStatus } from "../types";
 import { $, clear, h, save, store } from "./dom";
+import { errorText } from "./errors";
+import { localePicker } from "./language";
 
 /** The pass as the page keeps it. */
 interface Pass {
@@ -83,12 +86,13 @@ function ask(origin: Endpoint, again: boolean): Promise<AccessPass> {
   clear(view);
   return new Promise((resolve) => {
     const help = again
-      ? "Access expired. Contact the service desk."
-      : "Use of this system is limited to authorized users with an assigned access code.";
+      ? t("Access expired. Contact the service desk.")
+      : t("Use of this system is limited to authorized users with an assigned access code.");
     const { card, input } = codeCard(origin, "h1", help, (got) => {
       document.documentElement.classList.remove("gated");
       resolve(got);
     });
+    if ("cardOnly" in document.documentElement.dataset) card.append(localePicker());
     view.append(h("section", { class: "gate" }, card));
     input.focus();
   });
@@ -107,11 +111,11 @@ export function askOver(origin: Endpoint, over: string, chosen = false, also = "
   const help = sentence(
     over,
     again
-      ? "access expired. Contact the service desk."
-      : "this function requires organization approval. Access is limited to authorized users.",
+      ? t("access expired. Contact the service desk.")
+      : t("this function requires organization approval. Access is limited to authorized users."),
   );
   asking = new Promise<AccessPass | null>((resolve) => {
-    const later = h("button", { class: "btn small", type: "button" }, "Not now");
+    const later = h("button", { class: "btn small", type: "button" }, t("Not now"));
     const dialog = h("dialog", { class: "code-dialog", "aria-labelledby": "access-title" });
     let bought: AccessPass | null = null;
     const { card, input } = codeCard(
@@ -156,9 +160,9 @@ function codeCard(origin: Endpoint, heading: "h1" | "h2", help: string, done: (g
     "aria-describedby": "access-help",
     required: true,
   });
-  const button = h("button", { class: "btn primary big", type: "submit" }, "Continue");
+  const button = h("button", { class: "btn primary big", type: "submit" }, t("Continue"));
   const error = h("p", { class: "gate-error", role: "alert" });
-  const form = h("form", { class: "gate-form" }, h("label", { class: "visually-hidden", for: "access-code" }, "Access code"), input, button);
+  const form = h("form", { class: "gate-form" }, h("label", { class: "visually-hidden", for: "access-code" }, t("Access code")), input, button);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     void (async () => {
@@ -175,8 +179,8 @@ function codeCard(origin: Endpoint, heading: "h1" | "h2", help: string, done: (g
         // After too many wrong codes the server refuses every code the same way, the right
         // one too, so this message stands for that as well.
         error.textContent = why.startsWith("403")
-          ? "That isn't the current code. Check it with the service desk."
-          : `The server didn't answer: ${why}`;
+          ? t("That isn't the current code. Check it with the service desk.")
+          : t("The server didn't answer: {0}", errorText(why));
         input.select();
       } finally {
         button.disabled = false;
@@ -186,11 +190,11 @@ function codeCard(origin: Endpoint, heading: "h1" | "h2", help: string, done: (g
   const card = h(
     "div",
     { class: "card gate-card" },
-    h(heading, { id: "access-title" }, "Enter access code"),
+    h(heading, { id: "access-title" }, t("Enter access code")),
     h("p", { class: "lede", id: "access-help" }, help),
     form,
     error,
-    note ? h("p", { class: "gate-note" }, note) : null,
+    note ? h("p", { class: "gate-note" }, note === "Contact the service desk for assistance." ? t(note) : note) : null,
     ...more,
   );
   return { card, input };

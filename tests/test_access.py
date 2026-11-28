@@ -794,6 +794,16 @@ def test_a_broken_phrases_file_stops_the_server(tmp_path, key_file):
     gated(tmp_path, key_file, access_code="off").close()
 
 
+def test_public_result_links_need_the_access_key(tmp_path):
+    with pytest.raises(access.AccessError, match=r"access\.key is missing"):
+        create_app(
+            Settings(
+                public_result_links=True,
+                access_key_file=str(tmp_path / "access.key"),
+            )
+        )
+
+
 # --- Support passes at the server ---------------------------------------------------
 
 
@@ -1498,6 +1508,58 @@ def test_the_desks_functions_refuse_requests_from_other_sites(tmp_path, key_file
         # Outside, as before: not found, whoever asks.
         same = {"Sec-Fetch-Site": "same-origin", **OUTSIDE}
         assert c.get("/api/v1/results", headers=same).status_code == 404
+
+
+def test_signed_result_links_open_only_one_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(access.os, "geteuid", lambda: 1000, raising=False)
+    key_file = tmp_path / "access.key"
+    key_file.write_text(access.new_key())
+    settings = Settings(
+        results_path=str(tmp_path / "r.db"),
+        trusted_proxies=["testclient"],
+        access_key_file=str(key_file),
+        access_phrases_file=str(tmp_path / "access-phrases.toml"),
+        access_lockouts_file=str(tmp_path / "access.db"),
+        access_code="daily",
+        internal_networks=["10.0.0.0/8"],
+        public_result_links=True,
+        page_history=False,
+        page_api=False,
+    )
+    with TestClient(create_app(settings)) as c:
+        first = c.post("/api/v1/results", json={"version": 1}, headers=INSIDE).json()
+        second = c.post("/api/v1/results", json={"version": 1}, headers=INSIDE).json()
+        token = first["share_token"]
+        link_header = {"X-Texas2Step-Result-Link": token, **OUTSIDE}
+        key = access.read_key(key_file)
+
+        assert access.valid_result_link(key, settings.server_id, first["id"], token)
+        assert not access.valid_result_link(key, settings.server_id, second["id"], token)
+        assert not access.valid_result_link(key, "another-server", first["id"], token)
+        page = c.get(f"/r/{first['id']}", headers=OUTSIDE)
+        assert page.status_code == 200 and "data-public-result-links" in page.text
+        assert c.get(f"/api/v1/results/{first['id']}", headers=link_header).status_code == 200
+        assert c.get(f"/api/v1/results/{first['id']}", headers=OUTSIDE).status_code == 404
+        invalid = {**OUTSIDE, "X-Texas2Step-Result-Link": "x" * 43}
+        assert c.get(f"/api/v1/results/{first['id']}", headers=invalid).status_code == 404
+        assert c.get(f"/api/v1/results/{second['id']}", headers=link_header).status_code == 404
+        assert c.get("/api/v1/results", headers=link_header).status_code == 404
+        assert c.get(f"/api/v1/results/{first['id']}/share", headers=link_header).status_code == 404
+        history = c.get("/history", headers=link_header)
+        assert history.status_code == 200 and 'data-page="history"' not in history.text
+        for path in ("/api", "/api/docs", "/api/openapi.json"):
+            assert c.get(path, headers=link_header).status_code == 404
+        assert c.get(
+            f"/api/v1/results/{first['id']}/share", headers=INSIDE
+        ).json() == {"token": token}
+
+        cross_site = {
+            **INSIDE,
+            "X-Texas2Step-Result-Link": token,
+            "Sec-Fetch-Site": "cross-site",
+            "Sec-Fetch-Mode": "cors",
+        }
+        assert c.get(f"/api/v1/results/{first['id']}", headers=cross_site).status_code == 403
 
 
 def test_a_proxy_without_the_visitors_address_counts_as_outside(tmp_path, key_file):

@@ -1,4 +1,5 @@
 // Number formatting: values and units are returned separately so the UI can style them.
+import { formatLocale, t } from "./i18n";
 
 export interface Formatted {
   value: string;
@@ -6,21 +7,27 @@ export interface Formatted {
 }
 
 const nf = (digits: number) =>
-  new Intl.NumberFormat(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  new Intl.NumberFormat(formatLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** A fixed-precision readout, keeping the English version's ungrouped digits. */
+export const fixed = (value: number, digits: number) =>
+  formatLocale ? value.toLocaleString(formatLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }) : value.toFixed(digits);
 
 export function rate(mbps: number | null | undefined): Formatted {
-  if (mbps === null || mbps === undefined || !Number.isFinite(mbps)) return { value: "—", unit: "Mbps" };
-  if (mbps >= 1000) return { value: nf(mbps >= 10000 ? 1 : 2).format(mbps / 1000), unit: "Gbps" };
-  if (mbps >= 100) return { value: nf(0).format(mbps), unit: "Mbps" };
-  if (mbps >= 10) return { value: nf(1).format(mbps), unit: "Mbps" };
-  return { value: nf(2).format(mbps), unit: "Mbps" };
+  const unit = t("Mbps");
+  if (mbps === null || mbps === undefined || !Number.isFinite(mbps)) return { value: "—", unit };
+  if (mbps >= 1000) return { value: nf(mbps >= 10000 ? 1 : 2).format(mbps / 1000), unit: t("Gbps") };
+  if (mbps >= 100) return { value: nf(0).format(mbps), unit };
+  if (mbps >= 10) return { value: nf(1).format(mbps), unit };
+  return { value: nf(2).format(mbps), unit };
 }
 
 export function ms(value: number | null | undefined): Formatted {
-  if (value === null || value === undefined || !Number.isFinite(value)) return { value: "—", unit: "ms" };
-  if (value >= 100) return { value: nf(0).format(value), unit: "ms" };
-  if (value >= 10) return { value: nf(1).format(value), unit: "ms" };
-  return { value: nf(2).format(value), unit: "ms" };
+  const unit = t("ms");
+  if (value === null || value === undefined || !Number.isFinite(value)) return { value: "—", unit };
+  if (value >= 100) return { value: nf(0).format(value), unit };
+  if (value >= 10) return { value: nf(1).format(value), unit };
+  return { value: nf(2).format(value), unit };
 }
 
 export function pct(value: number | null | undefined): Formatted {
@@ -31,7 +38,7 @@ export function pct(value: number | null | undefined): Formatted {
 export const text = (f: Formatted) => (f.value === "—" ? "—" : `${f.value} ${f.unit}`);
 
 export function bytes(n: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"];
+  const units = [t("B"), t("KB"), t("MB"), t("GB"), t("TB")];
   let i = 0;
   while (n >= 1000 && i < units.length - 1) {
     n /= 1000;
@@ -42,7 +49,7 @@ export function bytes(n: number): string {
 
 export function when(epochOrIso: number | string): string {
   const d = typeof epochOrIso === "number" ? new Date(epochOrIso * 1000) : new Date(epochOrIso);
-  return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return d.toLocaleString(formatLocale, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** Clean axis ticks: 1, 2, 2.5 or 5 × 10^n steps. */
@@ -64,5 +71,5 @@ export function mbpsTick(v: number): string {
 
 export function compact(v: number): string {
   if (v >= 1000) return `${nf(v % 1000 === 0 ? 0 : 1).format(v / 1000)}K`;
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(v);
+  return new Intl.NumberFormat(formatLocale, { maximumFractionDigits: 2 }).format(v);
 }

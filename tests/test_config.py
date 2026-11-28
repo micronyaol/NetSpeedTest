@@ -9,7 +9,8 @@ def test_defaults(monkeypatch):
         if key.startswith("TEXAS2STEP_"):
             monkeypatch.delenv(key)
     s = load_settings()
-    assert s.server_name == "texas2step"
+    assert s.server_name == "NetSpeedTest"
+    assert s.brand_name == "NetSpeedTest"
     assert s.webrtc_enabled is True
     assert s.all_locations()[0].id == "local"
 
@@ -32,12 +33,16 @@ url = "https://houston.example.net/"
     monkeypatch.setenv("TEXAS2STEP_SERVER_NAME", "dallas.example.net1")
     monkeypatch.setenv("TEXAS2STEP_WEBRTC_ENABLED", "off")
     monkeypatch.setenv("TEXAS2STEP_CORS_ORIGINS", "https://a.example, https://b.example")
+    monkeypatch.setenv("TEXAS2STEP_AVAILABLE_THEMES", "light, dark")
+    monkeypatch.setenv("TEXAS2STEP_DEFAULT_THEME", "dark")
     s = load_settings()
     assert s.server_id == "dallas"
     assert s.server_name == "dallas.example.net1"
     assert s.webrtc_enabled is False
     assert s.ice_servers == ["stun:stun.example:3478"]
     assert s.cors_origins == ["https://a.example", "https://b.example"]
+    assert s.available_themes == ["light", "dark"]
+    assert s.default_theme == "dark"
     assert [loc.id for loc in s.all_locations()] == ["dallas", "houston"]
 
 
@@ -49,6 +54,11 @@ def test_rtc_port_range(monkeypatch):
     for low, high in [(50000, 0), (0, 50999), (50999, 50000), (60000, 70000)]:
         with pytest.raises(ValueError, match="rtc_port_min"):
             Settings(rtc_port_min=low, rtc_port_max=high)
+
+
+def test_public_result_links_need_result_storage():
+    with pytest.raises(ValueError, match="public_result_links"):
+        Settings(public_result_links=True, results_enabled=False)
 
 
 def test_update_url():
@@ -155,6 +165,31 @@ def test_branding_rejects_unsafe_or_unknown_values(tmp_path):
     path.write_text('[[brand_links]]\nlable = "Help"\nurl = "https://help.example"\n')
     with pytest.raises(ValueError, match="brand_links"):
         load_settings(path)
+
+
+def test_available_themes_are_a_nonempty_unique_subset():
+    assert Settings().available_themes == [
+        "system",
+        "light",
+        "dark",
+        "america",
+        "energy",
+        "federal",
+        "military",
+        "texas",
+    ]
+    assert Settings(available_themes=["light", "dark"], default_theme="dark").available_themes == [
+        "light",
+        "dark",
+    ]
+    with pytest.raises(ValueError, match="at least one theme"):
+        Settings(available_themes=[])
+    with pytest.raises(ValueError, match="unique"):
+        Settings(available_themes=["light", "light"])
+    with pytest.raises(ValueError, match="available_themes"):
+        Settings(available_themes=["neon"])
+    with pytest.raises(ValueError, match="listed in available_themes"):
+        Settings(available_themes=["light"], default_theme="dark")
 
 
 def test_monitor_profile_is_checked():

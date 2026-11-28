@@ -1,4 +1,5 @@
 // The main view: run a test (or show a saved one) with live instruments and charts.
+import { formatLocale, knownText, quantity, t as tr } from "../i18n";
 import { appPath, NeedsCode, Refused, REFUSED } from "../../engine/net";
 import { reachHttp3 } from "../../engine/latency";
 import { callQuality, responsiveness, seqRuns } from "../../engine/quality";
@@ -11,17 +12,18 @@ import { PacketGrid } from "../charts/packets";
 import { StreamsChart } from "../charts/streams";
 import { ThroughputChart } from "../charts/throughput";
 import { codeChip } from "../codechip";
-import { clear, h, setText } from "../dom";
-import { bytes, type Formatted, ms, pct, rate, text, when } from "../format";
+import { clear, h, s, setText } from "../dom";
+import { errorText, lossNote, refusalText } from "../errors";
+import { fixed, bytes, type Formatted, ms, pct, rate, text, when } from "../format";
 import { Gauge } from "../gauge";
 import { LinkView } from "../link";
 
 const PHASE_LABEL: Record<Phase, string> = {
-  latency: "Latency",
-  download: "Download",
-  one: "One stream",
-  upload: "Upload",
-  loss: "Packet loss",
+  latency: tr("Latency"),
+  download: tr("Download"),
+  one: tr("One stream"),
+  upload: tr("Upload"),
+  loss: tr("Packet loss"),
 };
 
 interface Tile {
@@ -53,83 +55,83 @@ function put(t: Tile, f: Formatted, sub = ""): void {
 }
 
 /** When a transfer's rate fell, as "4.2s" or "12s". */
-const fellAt = (l: RateLimit) => `${l.at_s.toLocaleString(undefined, { maximumFractionDigits: 1 })}s`;
+const fellAt = (l: RateLimit) => tr("{0}s", l.at_s.toLocaleString(formatLocale, { maximumFractionDigits: 1 }));
 
 /** A rate with a non-breaking space, for small print that may wrap. */
 const nb = (mbps: number) => text(rate(mbps)).replace(" ", "\u00a0");
 
 /** A rate limit in words: the rate before, when it fell and to what. */
-const limitText = (l: RateLimit) => `${text(rate(l.from_mbps))} until ${fellAt(l)}, ${bytes(l.before_bytes)} in, then ${text(rate(l.to_mbps))} to the end`;
+const limitText = (l: RateLimit) => tr("{0} until {1}, {2} in, then {3} to the end", text(rate(l.from_mbps)), fellAt(l), bytes(l.before_bytes), text(rate(l.to_mbps)));
 
 /** A transfer's rate limit in its tile's small print, in place of its peak: the lower rate
  * and when it came, then the rate before. It wraps, as a phone's narrow tile needs, but never
  * between a figure and its unit. */
 function putLimit(t: Tile, l: RateLimit): void {
   t.sub.classList.add("wraps");
-  t.sub.replaceChildren(h("span", { class: "grade limit" }, "Rate limit"), ` ${nb(l.to_mbps)} after\u00a0${fellAt(l)}`, h("br"), `${nb(l.from_mbps)} before`);
+  t.sub.replaceChildren(h("span", { class: "grade limit" }, tr("Rate limit")), tr(" {0} after {1}", nb(l.to_mbps), fellAt(l)), h("br"), tr("{0} before", nb(l.from_mbps)));
 }
 
 /** The busiest server worker's share of a core during a transfer, in words. */
-const cpuText = (t: ThroughputResult) => `${coreText(t.server_cpu!)}, the busiest worker process${bound(t) ? ": CPU\u2011bound, the server set the rate" : ""}`;
+const cpuText = (t: ThroughputResult) => tr("{0}, the busiest worker process{1}", coreText(t.server_cpu!), bound(t) ? tr(": CPU‑bound, the server set the rate") : "");
 
 /** A worker process at this share of a core set the transfer's rate (cpu.py's BOUND). */
 const BOUND = 0.9;
 const bound = (t: ThroughputResult) => (t.server_cpu ?? 0) >= BOUND;
-const coreText = (cpu: number) => `${Math.round(cpu * 100)}% of a core`;
+const coreText = (cpu: number) => tr("{0}% of a core", Math.round(cpu * 100));
 
 /** A transfer the server's CPU held back, in its tile's small print, above what it had. It
  * wraps, as a phone's narrow tile needs, but never between a figure and its unit. */
 function putBound(t: Tile, cpu: number, sub: string): void {
   t.sub.classList.add("wraps");
-  t.sub.replaceChildren(h("span", { class: "grade limit" }, "Server CPU-bound"), ` ${Math.round(cpu * 100)}%\u00a0of a\u00a0core`, h("br"), sub.replace(/(\d) /g, "$1\u00a0"));
+  t.sub.replaceChildren(h("span", { class: "grade limit" }, tr("Server CPU-bound")), tr(" {0}% of a core", Math.round(cpu * 100)), h("br"), sub.replace(/(\d) /g, "$1\u00a0"));
 }
 
-const BOUND_NOTE = "A worker process on the server ran at a full core, so the server's CPU, not the network, set this rate.";
+const BOUND_NOTE = tr("A worker process on the server ran at a full core, so the server's CPU, not the network, set this rate.");
 
 const share = (v: number) => `${Math.round(v * 100)}%`;
 
 /** A transfer the device held back, in its tile's small print: what showed it. */
 function deviceShort(t: ThroughputResult): string {
-  if (t.device_bound === "window") return `server\u00a0waited\u00a0${share(t.device_window ?? 0)}`;
-  if (t.device_bound === "cpu") return `${share(t.device_cpu ?? 0)}\u00a0of a\u00a0core`;
-  return `page\u00a0behind\u00a0${share(t.device_full_reads ?? 0)}`;
+  if (t.device_bound === "window") return tr("server waited {0}", share(t.device_window ?? 0));
+  if (t.device_bound === "cpu") return tr("{0} of a core", share(t.device_cpu ?? 0));
+  return tr("page behind {0}", share(t.device_full_reads ?? 0));
 }
 
 /** The device, not the network, set the rate (docs/methodology.md#when-the-device-is-the-limit). */
 function deviceNote(t: ThroughputResult): string {
-  if (t.device_bound === "window") return `Device-bound: the server waited on this device ${share(t.device_window ?? 0)} of the time, as it didn't take the data as fast as the server could send it, so the device, not the network, set this rate.`;
-  if (t.device_bound === "cpu") return `Device-bound: the command line ran at ${share(t.device_cpu ?? 0)} of a core, so the computer, not the network, set this rate.`;
-  return `Device-bound: the page fell behind, with ${share(t.device_full_reads ?? 0)} of the data waiting for it to read it, so the device, not the network, set this rate.`;
+  if (t.device_bound === "window") return tr("Device-bound: the server waited on this device {0} of the time, as it didn't take the data as fast as the server could send it, so the device, not the network, set this rate.", share(t.device_window ?? 0));
+  if (t.device_bound === "cpu") return tr("Device-bound: the command line ran at {0} of a core, so the computer, not the network, set this rate.", share(t.device_cpu ?? 0));
+  return tr("Device-bound: the page fell behind, with {0} of the data waiting for it to read it, so the device, not the network, set this rate.", share(t.device_full_reads ?? 0));
 }
 
 /** A transfer the device held back, in its tile's small print, above what it had. */
 function putDevice(tile: Tile, t: ThroughputResult, sub: string): void {
   tile.sub.classList.add("wraps");
-  tile.sub.replaceChildren(h("span", { class: "grade limit" }, "Device-bound"), ` ${deviceShort(t)}`, h("br"), sub.replace(/(\d) /g, "$1\u00a0"));
+  tile.sub.replaceChildren(h("span", { class: "grade limit" }, tr("Device-bound")), ` ${deviceShort(t)}`, h("br"), sub.replace(/(\d) /g, "$1\u00a0"));
 }
 
 /** A tile's tooltip: its rate limit and whether the server's CPU or the device held it back. */
 function tileNote(t: ThroughputResult, before = ""): string {
-  const limit = t.rate_limit ? `Rate limit: ${limitText(t.rate_limit)}. ${LIMIT_NOTE}` : "";
-  const cpu = bound(t) ? `Server CPU-bound: ${coreText(t.server_cpu!)}. ${BOUND_NOTE}` : t.device_bound ? deviceNote(t) : "";
+  const limit = t.rate_limit ? tr("Rate limit: {0}. {1}", limitText(t.rate_limit), LIMIT_NOTE) : "";
+  const cpu = bound(t) ? tr("Server CPU-bound: {0}. {1}", coreText(t.server_cpu!), BOUND_NOTE) : t.device_bound ? deviceNote(t) : "";
   return [before, limit, cpu].filter(Boolean).join(" ");
 }
 
 /** What the device did during a transfer, for All measurements. */
 function deviceText(t: ThroughputResult): string | null {
   const parts = [
-    t.device_window !== undefined ? `server waited ${share(t.device_window)}` : "",
-    t.device_cpu !== undefined ? `the command line at ${share(t.device_cpu)} of a core` : "",
-    t.device_busy !== undefined ? `browser busy/late ${share(t.device_busy)} (95th percentile ${text(ms(t.device_lag_ms ?? 0))})` : "",
-    t.device_full_reads !== undefined ? `page behind ${share(t.device_full_reads)}` : "",
-    t.device_long_ms !== undefined ? `long stalls ${Math.round(t.device_long_ms).toLocaleString()} ms` : "",
+    t.device_window !== undefined ? tr("server waited {0}", share(t.device_window)) : "",
+    t.device_cpu !== undefined ? tr("the command line at {0} of a core", share(t.device_cpu)) : "",
+    t.device_busy !== undefined ? tr("browser busy/late {0} (95th percentile {1})", share(t.device_busy), text(ms(t.device_lag_ms ?? 0))) : "",
+    t.device_full_reads !== undefined ? tr("page behind {0}", share(t.device_full_reads)) : "",
+    t.device_long_ms !== undefined ? tr("long stalls {0} ms", Math.round(t.device_long_ms).toLocaleString(formatLocale)) : "",
   ].filter(Boolean);
   if (!parts.length) return null;
-  return `${t.device_bound && !bound(t) ? "Device-bound: " : ""}${parts.join(" · ")}`;
+  return `${t.device_bound && !bound(t) ? tr("Device-bound: ") : ""}${parts.join(" · ")}`;
 }
 
 /** The server kernel's round-trip time on the connection while it carried a download. */
-const serverRttText = (t: ThroughputResult) => (t.server_rtt_ms !== undefined ? `${text(ms(t.server_rtt_ms))} while running${t.server_min_rtt_ms !== undefined ? ` · lowest ${text(ms(t.server_min_rtt_ms))}` : ""}` : null);
+const serverRttText = (t: ThroughputResult) => (t.server_rtt_ms !== undefined ? tr("{0} while running{1}", text(ms(t.server_rtt_ms)), t.server_min_rtt_ms !== undefined ? tr(" · lowest {0}", text(ms(t.server_min_rtt_ms))) : "") : null);
 
 /** The page ran late this share of the call test or more: its timing may read worse than the path. */
 const CALL_BUSY = 0.25;
@@ -145,7 +147,7 @@ function httpWord(p: string | null | undefined): string {
   return s;
 }
 
-const LIMIT_NOTE = "The rate held, then stepped down and stayed down: a shaper, a policer or the end of a speed boost. The big figure is the mean after ramp-up, both rates together.";
+const LIMIT_NOTE = tr("The rate held, then stepped down and stayed down: a shaper, a policer or the end of a speed boost. The big figure is the mean after ramp-up, both rates together.");
 
 function card(title: string, subtitle: string, body: HTMLElement, extra = ""): HTMLElement {
   return h(
@@ -157,19 +159,19 @@ function card(title: string, subtitle: string, body: HTMLElement, extra = ""): H
 }
 
 const LEVEL: Record<Level, { label: string; icon: string }> = {
-  great: { label: "Great", icon: "M5 12.5l4.5 4.5L19 7.5" },
-  good: { label: "Good", icon: "M5 12.5l4.5 4.5L19 7.5" },
-  fair: { label: "Fair", icon: "M12 7v6m0 4v.01" },
-  poor: { label: "Poor", icon: "M7 7l10 10M17 7 7 17" },
-  unknown: { label: "Unknown", icon: "M12 7v.01M12 11v6" },
+  great: { label: tr("Great"), icon: "M5 12.5l4.5 4.5L19 7.5" },
+  good: { label: tr("Good"), icon: "M5 12.5l4.5 4.5L19 7.5" },
+  fair: { label: tr("Fair"), icon: "M12 7v6m0 4v.01" },
+  poor: { label: tr("Poor"), icon: "M7 7l10 10M17 7 7 17" },
+  unknown: { label: tr("Unknown"), icon: "M12 7v.01M12 11v6" },
 };
 
 const RATING: Record<CallRating, string> = {
-  excellent: "Excellent",
-  good: "Good",
-  fair: "Fair",
-  poor: "Poor",
-  bad: "Bad",
+  excellent: tr("Excellent"),
+  good: tr("Good"),
+  fair: tr("Fair"),
+  poor: tr("Poor"),
+  bad: tr("Bad"),
 };
 
 /** Whether the test's streams shared one connection: HTTP/2 or 3, from a browser. */
@@ -179,13 +181,13 @@ const shared = (r: TestResult) => /^h[23]$/i.test(r.client.protocol ?? "") && r.
 const gapped = (c: CallSide) => c.rating !== (c.mos_rating ?? c.rating);
 
 /** A call's rating in words, and why when a gap lowered it. */
-const rated = (c: CallSide) => (gapped(c) ? `${RATING[c.rating].toLowerCase()} for its gap (the score alone: ${RATING[c.mos_rating].toLowerCase()})` : RATING[c.rating].toLowerCase());
+const rated = (c: CallSide) => (gapped(c) ? tr("{0} for its gap (the score alone: {1})", RATING[c.rating].toLowerCase(), RATING[c.mos_rating].toLowerCase()) : RATING[c.rating].toLowerCase());
 
 /** Each direction's figure, what you hear first: "↓ 0 · ↑ 2". */
 const ways = (call: CallQuality, f: (side: CallSide) => string) => `↓ ${f(call.down!)} · ↑ ${f(call.up!)}`;
 
 /** A share and how many: "0.60 % (3)". */
-const counted = (share: number | null, n: number | null | undefined) => `${text(pct(share))}${n === null || n === undefined ? "" : ` (${n.toLocaleString()})`}`;
+const counted = (share: number | null, n: number | null | undefined) => `${text(pct(share))}${n === null || n === undefined ? "" : ` (${n.toLocaleString(formatLocale)})`}`;
 
 /**
  * The probes lost each way: how many, and which, by sequence number, where the result
@@ -205,8 +207,8 @@ function lostWays(l: LossResult): { up: number | null; down: number | null; upSe
  * server: #77". */
 function lostList(w: ReturnType<typeof lostWays>, most = 10): string {
   return [
-    w.upSeqs?.length ? `↑ lost to the server: ${seqRuns(w.upSeqs, most)}` : "",
-    w.downSeqs?.length ? `↓ lost from the server: ${seqRuns(w.downSeqs, most)}` : "",
+    w.upSeqs?.length ? tr("↑ lost to the server: {0}", seqRuns(w.upSeqs, most)) : "",
+    w.downSeqs?.length ? tr("↓ lost from the server: {0}", seqRuns(w.downSeqs, most)) : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -251,6 +253,7 @@ export class TestView implements View {
   private run: TestRun | null = null;
   private starting = false; // a test on its way: the server asked, HTTP/3 reached
   private result: TestResult | null = null;
+  private shareToken = "";
   /** Whether the page shows a saved result (/r/<id>) rather than a test from this visit. */
   private showingSaved = false;
   private noted = false; // the status line says the server's traffic limit is reached, or it asks for the code
@@ -263,23 +266,23 @@ export class TestView implements View {
   mount(root: HTMLElement, params: Record<string, string>): void {
     this.gauge = new Gauge(() => void this.toggle());
     this.link = new LinkView();
-    this.rail = h("ol", { class: "rail", "aria-label": "Test phases" });
+    this.rail = h("ol", { class: "rail", "aria-label": tr("Test phases") });
     for (const p of PHASES) {
       this.rail.append(
         h("li", { class: "rail-step", "data-phase": p, "data-state": "pending" }, h("span", { class: "rail-dot" }), h("span", { class: "rail-name" }, PHASE_LABEL[p]), h("span", { class: "rail-value" }, "")),
       );
     }
-    this.status = h("p", { class: "status", role: "status" }, "Ready when you are.");
+    this.status = h("p", { class: "status", role: "status" });
     this.tiles = {
-      download: tile("download", "Download", "var(--dl)"),
-      upload: tile("upload", "Upload", "var(--ul)"),
-      latency: tile("latency", "Latency", "var(--idle)"),
-      jitter: tile("jitter", "Jitter"),
-      loss: tile("loss", "Packet loss"),
-      bloat: tile("bloat", "Under load"),
-      call: tile("call", "Call quality"),
-      rpm: tile("rpm", "Responsiveness"),
-      one: tile("one", "One stream", "var(--dl)"),
+      download: tile("download", tr("Download"), "var(--dl)"),
+      upload: tile("upload", tr("Upload"), "var(--ul)"),
+      latency: tile("latency", tr("Latency"), "var(--idle)"),
+      jitter: tile("jitter", tr("Jitter")),
+      loss: tile("loss", tr("Packet loss")),
+      bloat: tile("bloat", tr("Under load")),
+      call: tile("call", tr("Call quality")),
+      rpm: tile("rpm", tr("Responsiveness")),
+      one: tile("one", tr("One stream"), "var(--dl)"),
     };
     this.banner = h("div", { class: "banner", hidden: true });
     this.options = this.renderOptions();
@@ -303,9 +306,9 @@ export class TestView implements View {
         h(
           "div",
           { class: "hero-side" },
-          h("div", { class: "hero-head" }, h("h1", {}, "How good is the path between you and this server?"), this.status),
-          h("fieldset", { class: "hero-set" }, h("legend", {}, "Phases"), this.rail),
-          h("fieldset", { class: "hero-set" }, h("legend", {}, "Results"), h("div", { class: "tiles" }, ...Object.values(this.tiles).map((t) => t.el))),
+          h("div", { class: "hero-head" }, this.status),
+          h("fieldset", { class: "hero-set" }, h("legend", {}, tr("Phases")), this.rail),
+          h("fieldset", { class: "hero-set" }, h("legend", {}, tr("Results")), h("div", { class: "tiles" }, ...Object.values(this.tiles).map((t) => t.el))),
           this.options,
         ),
       ),
@@ -313,12 +316,12 @@ export class TestView implements View {
       h(
         "div",
         { class: "grid" },
-        card("Throughput", "Aggregate rate across parallel streams, and one stream's (dashed), sampled every 100 ms. The stable figure excludes TCP ramp-up.", h("div", {}, this.throughput.el, this.throughputNote), "span-2"),
-        card("Latency", "Round-trip time idle (HTTP) and under load (WebSocket probes during each transfer). Growth under load is bufferbloat.", this.latency.el),
-        card("Packet loss", "Numbered UDP probes over an unreliable WebRTC data channel, echoed by the server. Each square is one packet.", h("div", { class: "packet-body" }, this.packets.el, this.packetStats)),
-        card("Parallel streams", "How evenly concurrent flows shared the path.", this.streams.el),
-        card("Readiness", "What this connection comfortably supports.", this.readiness),
-        card("All measurements", "Every figure from this run. Export as JSON or share a link.", h("div", {}, this.details, this.actions), "span-2"),
+        card(tr("Throughput"), tr("Aggregate rate across parallel streams, and one stream's (dashed), sampled every 100 ms. The stable figure excludes TCP ramp-up."), h("div", {}, this.throughput.el, this.throughputNote), "span-2"),
+        card(tr("Latency"), tr("Round-trip time idle (HTTP) and under load (WebSocket probes during each transfer). Growth under load is bufferbloat."), this.latency.el),
+        card(tr("Packet loss"), tr("Numbered UDP probes over an unreliable WebRTC data channel, echoed by the server. Each square is one packet."), h("div", { class: "packet-body" }, this.packets.el, this.packetStats)),
+        card(tr("Parallel streams"), tr("How evenly concurrent flows shared the path."), this.streams.el),
+        card(tr("Readiness"), tr("What this connection comfortably supports."), this.readiness),
+        card(tr("All measurements"), tr("Every figure from this run. Export as JSON or share a link."), h("div", {}, this.details, this.actions), "span-2"),
       ),
     );
 
@@ -378,16 +381,16 @@ export class TestView implements View {
     return h(
       "details",
       { class: "options" },
-      h("summary", {}, "Test options"),
+      h("summary", {}, tr("Test options")),
       h(
         "div",
         { class: "opt-grid" },
-        seg("streams", "Parallel streams", [[1, "1"], [2, "2"], [4, "4"], [6, "6"], [8, "8"]], "Concurrent transfers. Browsers allow six HTTP/1.1 connections per server; HTTP/2 multiplexes on one."),
-        seg("seconds", "Duration", [[5, "5s"], [10, "10s"], [15, "15s"], [20, "20s"], [30, "30s"]], "Length of each of the download and upload phases. A longer one shows a speed boost that ends after several seconds."),
-        this.httpOption(seg("http", "HTTP", [["auto", "Auto"], ["http1", "HTTP/1.1"], ["http3", "HTTP/3"]], "The HTTP version of the test, through the server's name that serves only it. Auto: as the browser and the server agree, often HTTP/2, where every stream shares one connection. HTTP/1.1 gives each stream a connection of its own; HTTP/3 runs over UDP.", () => this.app.http)),
-        seg("packets", "UDP probes", [[0, "Skip"], [200, "200"], [500, "500"], [1000, "1000"]], "Packets sent in the loss test."),
-        seg("intervalMs", "Probe spacing", [[5, "5 ms"], [10, "10 ms"], [20, "20 ms"]], "Time between UDP probes."),
-        seg("oneStream", "One stream", [[true, "Download"], [false, "Skip"]], "After the download, one stream for the same time: what a single file copy gets. Skipped when the test uses one stream. Until you choose, as the server says.", () => this.oneStream()),
+        seg("streams", tr("Parallel streams"), [[1, "1"], [2, "2"], [4, "4"], [6, "6"], [8, "8"]], tr("Concurrent transfers. Browsers allow six HTTP/1.1 connections per server; HTTP/2 multiplexes on one.")),
+        seg("seconds", tr("Duration"), [5, 10, 15, 20, 30].map((n) => [n, tr("{0}s", n)]), tr("Length of each of the download and upload phases. A longer one shows a speed boost that ends after several seconds.")),
+        this.httpOption(seg("http", "HTTP", [["auto", tr("Auto")], ["http1", "HTTP/1.1"], ["http3", "HTTP/3"]], tr("The HTTP version of the test, through the server's name that serves only it. Auto: as the browser and the server agree, often HTTP/2, where every stream shares one connection. HTTP/1.1 gives each stream a connection of its own; HTTP/3 runs over UDP."), () => this.app.http)),
+        seg("packets", tr("UDP probes"), [[0, tr("Skip")], [200, "200"], [500, "500"], [1000, "1000"]], tr("Packets sent in the loss test.")),
+        seg("intervalMs", tr("Probe spacing"), [5, 10, 20].map((n) => [n, tr("{0} ms", n)]), tr("Time between UDP probes.")),
+        seg("oneStream", tr("One stream"), [[true, tr("Download")], [false, tr("Skip")]], tr("After the download, one stream for the same time: what a single file copy gets. Skipped when the test uses one stream. Until you choose, as the server says."), () => this.oneStream()),
         this.awakeOption(),
       ),
     );
@@ -432,7 +435,7 @@ export class TestView implements View {
     if (traffic?.open === false) this.refused(traffic.message, traffic.url);
     else if (!info && ep.needsCode) this.askingCode();
     else if (this.noted) {
-      setText(this.status, "Ready when you are.");
+      clear(this.status);
       this.noted = false;
     }
   }
@@ -443,7 +446,7 @@ export class TestView implements View {
     clear(this.status);
     this.status.append(app.needsCodeText(ep));
     if (app.takesCode) {
-      const enter = h("button", { class: "btn small", type: "button" }, "Enter access code");
+      const enter = h("button", { class: "btn small", type: "button" }, tr("Enter access code"));
       enter.addEventListener("click", () => void app.enterCode(ep));
       this.status.append(" ", enter);
     }
@@ -453,8 +456,8 @@ export class TestView implements View {
   /** The site's message for a reached traffic limit, and its link to continue elsewhere. */
   private refused(message: string | null, url: string | null): void {
     clear(this.status);
-    this.status.append(message ?? REFUSED);
-    if (url) this.status.append(" ", h("a", { href: url }, "Click here to continue."));
+    this.status.append(refusalText(message ?? REFUSED));
+    if (url) this.status.append(" ", h("a", { href: url }, tr("Click here to continue.")));
     this.noted = true;
   }
 
@@ -469,7 +472,7 @@ export class TestView implements View {
       setText(el, text);
       el.title = text;
     };
-    setText(this.link.client.title, "You");
+    setText(this.link.client.title, tr("You"));
     line(this.link.client.detail, client?.ip ?? whoami?.ip ?? "—");
     // The next test's HTTP version, where it's held to one, until a result says which it got.
     const http = this.app.http;
@@ -477,8 +480,8 @@ export class TestView implements View {
     line(this.link.client.sub, [client?.family ?? whoami?.family, httpWord(protocol)].filter(Boolean).join(" · "));
     const server = saved?.server ?? info?.server;
     const version = saved?.server.version ?? info?.version;
-    setText(this.link.server.title, server?.name ?? "Server");
-    line(this.link.server.detail, server?.location || (info || saved ? "" : this.app.ep.needsCode ? "restricted" : "unreachable"));
+    setText(this.link.server.title, server?.name ?? tr("Server"));
+    line(this.link.server.detail, server?.location || (info || saved ? "" : this.app.ep.needsCode ? tr("restricted") : tr("unreachable")));
     line(this.link.server.sub, version ? `v${version}` : "");
   }
 
@@ -504,7 +507,7 @@ export class TestView implements View {
     if (!app.info) await app.refreshFamily();
     if (!app.info) {
       if (app.ep.needsCode) this.askingCode();
-      else setText(this.status, "That server isn't answering. Check the address or pick another server.");
+      else setText(this.status, tr("That server isn't answering. Check the address or pick another server."));
       return;
     }
     // Its traffic limit may have been reached since the page loaded.
@@ -524,13 +527,13 @@ export class TestView implements View {
       whoami = await named.whoami().catch(() => null);
       if (!whoami) {
         if (named.needsCode) this.askingCode(named);
-        else setText(this.status, `The server's ${HTTP_NAME[http]} name isn't answering. Choose Auto under Test options to test over its main name.`);
+        else setText(this.status, tr("The server's {0} name isn't answering. Choose Auto under Test options to test over its main name.", HTTP_NAME[http]));
         return;
       }
       if (http === "http3") {
-        setText(this.status, "Reaching the server over HTTP/3…");
+        setText(this.status, tr("Reaching the server over HTTP/3…"));
         if (!(await reachHttp3(named))) {
-          setText(this.status, "This browser stays on TCP to the server's HTTP/3 name: UDP may be blocked on the way, or this browser doesn't use HTTP/3. Choose Auto or HTTP/1.1 under Test options to test anyway.");
+          setText(this.status, tr("This browser stays on TCP to the server's HTTP/3 name: UDP may be blocked on the way, or this browser doesn't use HTTP/3. Choose Auto or HTTP/1.1 under Test options to test anyway."));
           return;
         }
       }
@@ -543,6 +546,7 @@ export class TestView implements View {
     app.setAddress("/");
     this.banner.hidden = true;
     this.result = null;
+    this.shareToken = "";
     this.showingSaved = false;
     this.describeEndpoints();
     this.renderResult(null);
@@ -558,7 +562,7 @@ export class TestView implements View {
         this.latency.add(kind, rtt);
         if (kind === "idle") {
           const f = ms(rtt);
-          this.gauge.readoutText("Latency", f.value, f.unit);
+          this.gauge.readoutText(tr("Latency"), f.value, f.unit);
           this.link.pulse();
         }
       },
@@ -567,13 +571,13 @@ export class TestView implements View {
         this.gauge.set(live.mbps, dir === "one" ? "download" : dir);
         this.link.setRate(live.mbps);
         this.link.setLabel(`${dir === "upload" ? "↑" : "↓"} ${text(rate(live.mbps))}`);
-        put(this.tiles[dir], rate(live.mbps), `${live.elapsed.toFixed(1)}s of ${seconds}s`);
+        put(this.tiles[dir], rate(live.mbps), tr("{0}s of {1}s", fixed(live.elapsed, 1), seconds));
         this.throughput.set(dir, { timeline: live.timeline, binMs: 100, warmupS: 0, durationS: seconds, stable: null });
       },
       packetSent: (seq) => {
         this.packets.sent(seq);
         this.link.packetOut();
-        this.gauge.readoutText("Packets", String(seq + 1), `of ${packets}`);
+        this.gauge.readoutText(tr("Packets"), String(seq + 1), tr("of {0}", packets));
         this.gauge.setPackets(seq + 1, packets);
       },
       packetEcho: (seq, rtt) => {
@@ -588,7 +592,7 @@ export class TestView implements View {
     this.starting = false; // from here, a press stops it
     app.awake.hold("test");
     this.gauge.setRunning(true);
-    this.gauge.button.setAttribute("aria-label", "Stop test");
+    this.gauge.button.setAttribute("aria-label", tr("Stop test"));
     let result: TestResult | null = null;
     try {
       result = await run.run();
@@ -602,7 +606,7 @@ export class TestView implements View {
         this.askingCode(ep);
       } else if (!run.aborted) {
         console.error(err);
-        setText(this.status, `The test stopped unexpectedly: ${err instanceof Error ? err.message : String(err)}`);
+        setText(this.status, tr("The test stopped unexpectedly: {0}", errorText(err)));
       }
     }
     const aborted = run.aborted;
@@ -612,7 +616,7 @@ export class TestView implements View {
     this.gauge.drainPings(); // stopped while pinging
     this.gauge.button.removeAttribute("aria-label");
     this.link.setMode("idle");
-    if (aborted) setText(this.status, this.left ? "Stopped when you went to another page. Partial results are shown below." : "Stopped. Partial results are shown below.");
+    if (aborted) setText(this.status, this.left ? tr("Stopped when you went to another page. Partial results are shown below.") : tr("Stopped. Partial results are shown below."));
     if (aborted || !result) {
       for (const li of this.rail.querySelectorAll<HTMLElement>("[data-state=active]")) li.dataset.state = "pending";
       return;
@@ -620,7 +624,7 @@ export class TestView implements View {
     this.result = result;
     this.describeEndpoints();
     this.renderResult(result);
-    setText(this.status, `Done in ${result.duration_s?.toFixed(0)}s.${this.httpNote(result)}`);
+    setText(this.status, tr("Done in {0}s.{1}", result.duration_s === undefined ? "—" : fixed(result.duration_s, 0), this.httpNote(result)));
     await this.save(result);
   }
 
@@ -629,9 +633,9 @@ export class TestView implements View {
     const asked = r.config.http;
     if (!asked) return "";
     const got = httpWord(r.client.protocol);
-    if (!got || got === HTTP_NAME[asked]) return ` Over ${HTTP_NAME[asked]}.`;
-    const why = asked === "http1" ? `the server's HTTP/1.1 name offers ${got} too` : "the browser moved back to TCP";
-    return ` Over ${got}, not ${HTTP_NAME[asked]}: ${why}.`;
+    if (!got || got === HTTP_NAME[asked]) return tr(" Over {0}.", HTTP_NAME[asked]);
+    const why = asked === "http1" ? tr("the server's HTTP/1.1 name offers {0} too", got) : tr("the browser moved back to TCP");
+    return tr(" Over {0}, not {1}: {2}.", got, HTTP_NAME[asked], why);
   }
 
   private onPhase(p: Phase): void {
@@ -641,30 +645,35 @@ export class TestView implements View {
       li.dataset.state = i < order ? "done" : i === order ? "active" : li.dataset.state === "skipped" ? "skipped" : "pending";
     }
     const say: Record<Phase, string> = {
-      latency: "Measuring idle round-trip time…",
-      download: "Downloading in parallel streams; probing latency under load…",
-      one: "Downloading over one stream, as a single file copy does…",
-      upload: "Uploading; probing latency under load…",
-      loss: "Sending numbered UDP probes…",
+      latency: tr("Measuring idle round-trip time…"),
+      download: tr("Downloading in parallel streams; probing latency under load…"),
+      one: tr("Downloading over one stream, as a single file copy does…"),
+      upload: tr("Uploading; probing latency under load…"),
+      loss: tr("Sending numbered UDP probes…"),
     };
     setText(this.status, say[p]);
     this.gauge.setCaption(PHASE_LABEL[p]);
     if (p !== "latency") this.gauge.drainPings(); // their ring empties for the packet-loss test
     if (p === "download" || p === "upload" || p === "one") this.gauge.set(0, p === "one" ? "download" : p);
     else this.gauge.set(0, p === "latency" ? "latency" : "loss");
-    this.link.setMode(p === "one" ? "download" : p, p === "latency" ? "round trips" : p === "loss" ? "UDP probes" : p === "one" ? "one stream" : "");
+    this.link.setMode(p === "one" ? "download" : p, p === "latency" ? tr("round trips") : p === "loss" ? tr("UDP probes") : p === "one" ? tr("one stream") : "");
   }
 
   private async save(result: TestResult): Promise<void> {
     if (!this.app.info?.capabilities.results) return this.renderActions();
     try {
-      const saved = await this.app.origin.post<{ id: string }>("/results", result);
+      const saved = await this.app.origin.post<{ id: string; share_token?: string }>("/results", result);
       result.id = saved.id;
       // Another test began while it was saved: the status line and the address are its.
       if (this.result !== result) return;
-      this.status.append(" Saved as Result ID ", resultId(saved.id));
-      // Only a visitor who opens saved results (the desk, or a support pass) opens /r/ links.
-      if (this.app.results) this.app.setAddress(`/r/${saved.id}`);
+      this.shareToken = saved.share_token ?? "";
+      if (this.app.results) {
+        const route = resultRoute(saved.id, this.shareToken);
+        this.status.append(tr(" Saved result: "), h("a", { href: appPath(route) }, tr("Open result")));
+        this.app.setAddress(route);
+      } else {
+        this.status.append(tr(" Saved as Result ID "), resultId(saved.id));
+      }
     } catch (err) {
       console.warn("could not save result", err);
     }
@@ -673,7 +682,16 @@ export class TestView implements View {
 
   private async load(id: string): Promise<void> {
     try {
-      const result = await this.app.origin.json<TestResult>(`/results/${encodeURIComponent(id)}`);
+      this.shareToken = new URLSearchParams(window.location.hash.slice(1)).get("share") ?? "";
+      const headers = this.shareToken ? { "X-Texas2Step-Result-Link": this.shareToken } : undefined;
+      const result = await this.app.origin.json<TestResult>(`/results/${encodeURIComponent(id)}`, { headers });
+      if (!this.shareToken && this.app.publicResultLinks && (this.app.desk || this.app.support)) {
+        try {
+          this.shareToken = (await this.app.origin.json<{ token: string }>(`/results/${encodeURIComponent(id)}/share`)).token;
+        } catch (err) {
+          console.warn("could not create public result link", err);
+        }
+      }
       this.result = result;
       this.showingSaved = true;
       this.packets.reset(result.loss?.packets.length ?? 0);
@@ -681,14 +699,19 @@ export class TestView implements View {
       this.describeEndpoints();
       clear(this.banner);
       this.banner.append(
-        h("span", {}, `Saved result · ${when(result.saved_at ?? result.started_at)} · ${result.server.name ?? result.server.url}${result.client.ip ? ` · from ${result.client.ip}` : ""}`),
-        h("a", { href: "/", "data-link": true, class: "btn small" }, "Run your own test"),
+        h("span", {}, tr("Saved result · {0} · {1}{2}", when(result.saved_at ?? result.started_at), result.server.name ?? result.server.url, result.client.ip ? tr(" · from {0}", result.client.ip) : "")),
+        h("a", { href: "/", "data-link": true, class: "btn small" }, tr("Run your own test")),
       );
       this.banner.hidden = false;
       this.gauge.setRunning(false, true);
-      setText(this.status, "Showing a saved result.");
+      setText(
+        this.status,
+        this.app.publicResultLinks && !this.shareToken
+          ? tr("Showing a saved result, but a share link isn't available.")
+          : tr("Showing a saved result."),
+      );
     } catch {
-      setText(this.status, "That saved result could not be found.");
+      setText(this.status, tr("That saved result could not be found."));
     }
   }
 
@@ -708,7 +731,7 @@ export class TestView implements View {
       this.packets.reset(this.app.settings.packets);
       clear(this.packetStats);
       clear(this.readiness);
-      this.readiness.append(h("li", { class: "empty-note" }, "Grades appear when the test completes."));
+      this.readiness.append(h("li", { class: "empty-note" }, tr("Grades appear when the test completes.")));
       clear(this.details);
       clear(this.actions);
       return;
@@ -716,21 +739,21 @@ export class TestView implements View {
     // A phase shows its figure while the test runs; once it's done, the results carry it.
     const railValue = (p: Phase, v: string) => {
       const li = this.rail.querySelector<HTMLElement>(`[data-phase=${p}]`)!;
-      setText(li.querySelector(".rail-value"), partial ? v : v ? "done" : "skipped");
+      setText(li.querySelector(".rail-value"), partial ? v : v ? tr("done") : tr("skipped"));
       if (!partial) li.dataset.state = v ? "done" : "skipped";
     };
 
     if (r.latency) {
       const l = r.latency;
-      put(this.tiles.latency, ms(l.median), `min ${text(ms(l.min))} · p90 ${text(ms(l.p90))}`);
-      put(this.tiles.jitter, ms(l.jitter), `σ ${text(ms(l.stdev))} over ${l.count} probes`);
+      put(this.tiles.latency, ms(l.median), tr("min {0} · p90 {1}", text(ms(l.min)), text(ms(l.p90))));
+      put(this.tiles.jitter, ms(l.jitter), tr("σ {0} over {1} probes", text(ms(l.stdev)), l.count));
       this.latency.setStats("idle", l);
       railValue("latency", text(ms(l.median)));
     }
     for (const dir of ["download", "upload"] as const) {
       const t = r[dir];
       if (!t) continue;
-      const sub = `peak ${text(rate(t.peak_mbps))} · ${t.streams} stream${t.streams > 1 ? "s" : ""}`;
+      const sub = tr("peak {0} · {1}", text(rate(t.peak_mbps)), quantity("streams", t.streams));
       put(this.tiles[dir], rate(t.mbps), sub);
       if (t.rate_limit) putLimit(this.tiles[dir], t.rate_limit);
       else if (bound(t)) putBound(this.tiles[dir], t.server_cpu!, sub);
@@ -744,18 +767,18 @@ export class TestView implements View {
     const one = r.one_stream;
     if (one) {
       const multi = r.download?.mbps;
-      const share = multi ? `${Math.round((one.mbps / multi) * 100)} % of ${r.download!.streams} streams · ` : "";
-      const sub = `${share}peak ${text(rate(one.peak_mbps))}`;
+      const share = multi ? tr("{0} % of {1} streams · ", Math.round((one.mbps / multi) * 100), r.download!.streams) : "";
+      const sub = tr("{0}peak {1}", share, text(rate(one.peak_mbps)));
       put(this.tiles.one, rate(one.mbps), sub);
       if (one.rate_limit) putLimit(this.tiles.one, one.rate_limit);
       else if (bound(one)) putBound(this.tiles.one, one.server_cpu!, sub);
       else if (one.device_bound) putDevice(this.tiles.one, one, sub);
-      this.tiles.one.el.title = tileNote(one, `One stream's download, after the download over several: what a single file copy, backup or remote-desktop session gets.${shared(r) ? " Over HTTP/2 or 3 the several streams shared one connection too." : ""}`);
+      this.tiles.one.el.title = tileNote(one, tr("One stream's download, after the download over several: what a single file copy, backup or remote-desktop session gets.{0}", shared(r) ? tr(" Over HTTP/2 or 3 the several streams shared one connection too.") : ""));
       this.throughput.set("one", { timeline: one.timeline, binMs: one.bin_ms, warmupS: one.warmup_s, durationS: one.duration_s, stable: one.mbps, limit: one.rate_limit ?? null });
       railValue("one", text(rate(one.mbps)));
     } else if (!partial) {
       railValue("one", "");
-      const why = r.config.streams === 1 ? "the test used one stream" : r.config.one_stream === false ? "skipped" : "not measured";
+      const why = r.config.streams === 1 ? tr("the test used one stream") : r.config.one_stream === false ? tr("skipped") : tr("not measured");
       put(this.tiles.one, { value: "—", unit: "" }, why);
     }
     // Over HTTP/2 or 3 a browser's streams share one TCP connection: say so, as it changes
@@ -765,9 +788,9 @@ export class TestView implements View {
     setText(
       this.throughputNote,
       [
-        `Over ${r.client.protocol === "h3" ? "HTTP/3" : "HTTP/2"}, the ${n} streams shared one connection, as a browser's requests to one server do.`,
-        r.one_stream ? "One stream then compares one connection with one connection: it shows the protocol's flow control and the server's work, not the network's limits on a single connection." : "",
-        "A server published over HTTP/1.1 gives each stream a connection of its own.",
+        tr("Over {0}, the {1} streams shared one connection, as a browser's requests to one server do.", r.client.protocol === "h3" ? "HTTP/3" : "HTTP/2", n),
+        r.one_stream ? tr("One stream then compares one connection with one connection: it shows the protocol's flow control and the server's work, not the network's limits on a single connection.") : "",
+        tr("A server published over HTTP/1.1 gives each stream a connection of its own."),
       ]
         .filter(Boolean)
         .join(" "),
@@ -778,12 +801,12 @@ export class TestView implements View {
       const f = ms(Math.abs(worst));
       put(this.tiles.bloat, { value: `${worst >= 0 ? "+" : "−"}${f.value}`, unit: f.unit }, "");
       if (bloat.grade) {
-        const chip = h("span", { class: "grade", "data-grade": bloat.grade[0]! }, `Grade ${bloat.grade}`);
-        this.tiles.bloat.sub.replaceChildren(chip, " bufferbloat");
+        const chip = h("span", { class: "grade", "data-grade": bloat.grade[0]! }, tr("Grade {0}", bloat.grade));
+        this.tiles.bloat.sub.replaceChildren(chip, tr(" bufferbloat"));
         this.tiles.bloat.el.title = "";
       } else {
-        setText(this.tiles.bloat.sub, "No grade: device busy");
-        this.tiles.bloat.el.title = "No bufferbloat grade: the page itself ran late under load by about as much as latency rose, so the rise measured this device's work more than the network's queue. All measurements has the figures, with the server's own round-trip time.";
+        setText(this.tiles.bloat.sub, tr("No grade: device busy"));
+        this.tiles.bloat.el.title = tr("No bufferbloat grade: the page itself ran late under load by about as much as latency rose, so the rise measured this device's work more than the network's queue. All measurements has the figures, with the server's own round-trip time.");
       }
     }
     // Results saved before call quality and responsiveness get them from their own figures.
@@ -795,8 +818,8 @@ export class TestView implements View {
     else if (!partial && r.config.packets === 0) {
       railValue("loss", "");
       put(this.tiles.loss, { value: "—", unit: "" }, "skipped");
-      put(this.tiles.call, { value: "—", unit: "" }, "needs the UDP test");
-      this.packetStats.replaceChildren(h("p", { class: "note" }, "The UDP test was skipped. Enable it under Test options → UDP probes."));
+      put(this.tiles.call, { value: "—", unit: "" }, tr("needs the UDP test"));
+      this.packetStats.replaceChildren(h("p", { class: "note" }, tr("The UDP test was skipped. Enable it under Test options → UDP probes.")));
     }
 
     if (!partial) {
@@ -807,63 +830,63 @@ export class TestView implements View {
   }
 
   private renderCall(call: CallQuality, loss?: TestResult["loss"]): void {
-    put(this.tiles.call, { value: call.mos.toFixed(1), unit: "MOS" });
+    put(this.tiles.call, { value: fixed(call.mos, 1), unit: "MOS" });
     const chip = h("span", { class: "grade", "data-rating": call.rating }, RATING[call.rating]);
     const seconds = (call.packets * call.interval_ms) / 1000;
     const each = call.basis === "each way" && call.up && call.down;
     const where = each ? (call.worse === "up" ? " ↑" : " ↓") : "";
     // A gap a caller would hear lowers the rating below the score's own; say which gap.
-    let sub = ` ${seconds.toLocaleString()}s snapshot`;
-    if (gapped(call)) sub = ` ${call.longest_gap_ms.toLocaleString()} ms gap${where}`;
-    else if (each) sub = ` ${ways(call, (c) => c.mos.toFixed(1))}`;
+    let sub = tr(" {0}s snapshot", seconds.toLocaleString(formatLocale));
+    if (gapped(call)) sub = tr(" {0} ms gap{1}", call.longest_gap_ms.toLocaleString(formatLocale), where);
+    else if (each) sub = ` ${ways(call, (c) => fixed(c.mos, 1))}`;
     this.tiles.call.sub.replaceChildren(chip, sub);
-    const about = each ? `You hear ${call.down!.mos.toFixed(1)} (${rated(call.down!)}); the other end hears ${call.up!.mos.toFixed(1)} (${rated(call.up!)}).` : gapped(call) ? `The E-model scores this ${RATING[call.mos_rating].toLowerCase()}, but its longest gap, ${call.longest_gap_ms} ms, is long enough for a caller to hear, so it is rated ${RATING[call.rating].toLowerCase()}.` : "";
+    const about = each ? tr("You hear {0} ({1}); the other end hears {2} ({3}).", fixed(call.down!.mos, 1), rated(call.down!), fixed(call.up!.mos, 1), rated(call.up!)) : gapped(call) ? tr("The E-model scores this {0}, but its longest gap, {1} ms, is long enough for a caller to hear, so it is rated {2}.", RATING[call.mos_rating].toLowerCase(), call.longest_gap_ms, RATING[call.rating].toLowerCase()) : "";
     const busy = loss?.device_busy;
-    const lateNote = busy !== undefined && busy >= CALL_BUSY ? ` The page ran late ${share(busy)} of the call test: this device was busy, which can make the call read worse than the path is.` : "";
-    this.tiles.call.el.title = `A G.711 voice call scored with the ITU-T E-model, over the packet-loss test's ${seconds.toLocaleString()} seconds. ${about}${lateNote}`.trim();
+    const lateNote = busy !== undefined && busy >= CALL_BUSY ? tr(" The page ran late {0} of the call test: this device was busy, which can make the call read worse than the path is.", share(busy)) : "";
+    this.tiles.call.el.title = tr("A G.711 voice call scored with the ITU-T E-model, over the packet-loss test's {0} seconds. {1}{2}", seconds.toLocaleString(formatLocale), about, lateNote).trim();
   }
 
   private renderRpm(rpm: Responsiveness): void {
-    const n = (v: number | null) => (v === null ? "—" : v.toLocaleString());
+    const n = (v: number | null) => (v === null ? "—" : v.toLocaleString(formatLocale));
     put(this.tiles.rpm, { value: n(rpm.rpm), unit: "RPM" }, `↓ ${n(rpm.download_rpm)} · ↑ ${n(rpm.upload_rpm)}`);
     const setups = [rpm.download, rpm.upload].filter((s): s is ResponsivenessSide => !!s).map((s) => s.setup_ms);
-    const opening = setups.length ? ` A new connection took ${rpm.idle_setup_ms !== undefined ? `${text(ms(rpm.idle_setup_ms))} idle and ` : ""}${text(ms(Math.max(...setups)))} under load.` : "";
-    this.tiles.rpm.el.title = `Round trips per minute under load, as the IETF's responsiveness measure counts them: higher is better. The slower direction's.${opening}`;
+    const opening = setups.length ? tr(" A new connection took {0}{1} under load.", rpm.idle_setup_ms !== undefined ? tr("{0} idle and ", text(ms(rpm.idle_setup_ms))) : "", text(ms(Math.max(...setups)))) : "";
+    this.tiles.rpm.el.title = tr("Round trips per minute under load, as the IETF's responsiveness measure counts them: higher is better. The slower direction's.{0}", opening);
   }
 
   private renderLoss(loss: NonNullable<TestResult["loss"]>, railValue: (p: Phase, v: string) => void, call: CallQuality | null): void {
     const lossPct = pct(loss.loss_pct);
-    put(this.tiles.loss, lossPct, `${loss.lost} of ${loss.sent} lost · ${loss.transport === "webrtc" ? "UDP" : "TCP fallback"}`);
+    put(this.tiles.loss, lossPct, tr("{0} of {1} lost · {2}", loss.lost, loss.sent, loss.transport === "webrtc" ? "UDP" : tr("TCP fallback")));
     railValue("loss", text(lossPct));
     const w = lostWays(loss);
     this.packets.finalize(loss.packets, w.upSeqs && w.downSeqs ? { up: new Set(w.upSeqs), down: new Set(w.downSeqs) } : null);
     this.gauge.setPacketResult(loss.packets, Math.max(loss.packets.length, this.result?.config.packets ?? 0));
     clear(this.packetStats);
     const row = (k: string, v: string, title = "") => this.packetStats.append(h("dt", {}, k), h("dd", title ? { title } : {}, v));
-    row("Transport", loss.transport === "webrtc" ? "UDP (WebRTC, no retransmit)" : "TCP (WebSocket fallback)");
-    row("Sent / received", `${loss.sent} / ${loss.received}`);
-    row("Loss", counted(loss.loss_pct, loss.lost));
+    row(tr("Transport"), loss.transport === "webrtc" ? tr("UDP (WebRTC, no retransmit)") : tr("TCP (WebSocket fallback)"));
+    row(tr("Sent / received"), `${loss.sent} / ${loss.received}`);
+    row(tr("Loss"), counted(loss.loss_pct, loss.lost));
     // Which ones, by number, on hover: placed exactly from the server's record, or by its counts.
     const which = (seqs: number[] | null, way: string) =>
-      !seqs ? "" : seqs.length ? `Lost ${way}: ${seqRuns(seqs, 40)}, of #0–#${loss.sent - 1}.${w.counted ? " Placed by the server's counts: which of a run of lost probes went which way is a guess." : ""}` : `None lost ${way}.`;
-    if (loss.up_loss_pct !== null) row("Upstream loss (to server)", counted(loss.up_loss_pct, w.up), which(w.upSeqs, "on the way to the server"));
-    if (loss.down_loss_pct !== null) row("Downstream loss (from server)", counted(loss.down_loss_pct, w.down), which(w.downSeqs, "on the way back from the server"));
-    row("Out of order", String(loss.out_of_order));
-    row("Round trip", `${text(ms(loss.rtt.median))} median`);
-    row("Jitter", text(ms(loss.rtt.jitter)));
+      !seqs ? "" : seqs.length ? tr("Lost {0}: {1}, of #0–#{2}.{3}", way, seqRuns(seqs, 40), loss.sent - 1, w.counted ? tr(" Placed by the server's counts: which of a run of lost probes went which way is a guess.") : "") : tr("None lost {0}.", way);
+    if (loss.up_loss_pct !== null) row(tr("Upstream loss (to server)"), counted(loss.up_loss_pct, w.up), which(w.upSeqs, tr("on the way to the server")));
+    if (loss.down_loss_pct !== null) row(tr("Downstream loss (from server)"), counted(loss.down_loss_pct, w.down), which(w.downSeqs, tr("on the way back from the server")));
+    row(tr("Out of order"), String(loss.out_of_order));
+    row(tr("Round trip"), tr("{0} median", text(ms(loss.rtt.median))));
+    row(tr("Jitter"), text(ms(loss.rtt.jitter)));
     if (call?.basis === "each way" && call.up && call.down) {
-      row("Late for a call", ways(call, (c) => String(c.late)));
-      row("Longest gap", ways(call, (c) => `${c.longest_gap_ms.toLocaleString()} ms`));
-      row("Burst ratio", ways(call, (c) => c.burst_ratio?.toFixed(2) ?? "—"));
-      row("You hear", `${call.down.mos.toFixed(1)} MOS · ${rated(call.down)}`);
-      row("They hear", `${call.up.mos.toFixed(1)} MOS · ${rated(call.up)}`);
+      row(tr("Late for a call"), ways(call, (c) => String(c.late)));
+      row(tr("Longest gap"), ways(call, (c) => tr("{0} ms", c.longest_gap_ms.toLocaleString(formatLocale))));
+      row(tr("Burst ratio"), ways(call, (c) => c.burst_ratio == null ? "—" : fixed(c.burst_ratio, 2)));
+      row(tr("You hear"), `${fixed(call.down.mos, 1)} MOS · ${rated(call.down)}`);
+      row(tr("They hear"), `${fixed(call.up.mos, 1)} MOS · ${rated(call.up)}`);
     } else if (call) {
-      row("Late for a call", counted(call.late_pct, call.late));
-      row("Longest gap", `${call.longest_gap_ms.toLocaleString()} ms`);
-      row("Burst ratio", call.burst_ratio === null ? "no loss" : call.burst_ratio.toFixed(2));
-      row("Call quality", `${call.mos.toFixed(1)} MOS · ${rated(call)}`);
+      row(tr("Late for a call"), counted(call.late_pct, call.late));
+      row(tr("Longest gap"), tr("{0} ms", call.longest_gap_ms.toLocaleString(formatLocale)));
+      row(tr("Burst ratio"), call.burst_ratio === null ? tr("no loss") : fixed(call.burst_ratio, 2));
+      row(tr("Call quality"), `${fixed(call.mos, 1)} MOS · ${rated(call)}`);
     }
-    if (loss.note) this.packetStats.append(h("p", { class: "note" }, loss.note));
+    if (loss.note) this.packetStats.append(h("p", { class: "note" }, lossNote(loss.note)));
   }
 
   private renderReadiness(items: Readiness[]): void {
@@ -876,7 +899,7 @@ export class TestView implements View {
           { class: "ready-row" },
           // Results saved before 0.1.0 used "gaming" for the interactive case.
           glyph(USE_ICON[item.id] ?? USE_ICON.interactive, "glyph use"),
-          h("div", { class: "ready-text" }, h("strong", {}, item.label), h("span", {}, item.detail)),
+          h("div", { class: "ready-text" }, h("strong", {}, knownText(item.label)), h("span", {}, readinessDetail(item.detail))),
           h("span", { class: "level", "data-level": item.level }, glyph(level.icon, "glyph lvl"), level.label),
         ),
       );
@@ -886,55 +909,55 @@ export class TestView implements View {
   private renderDetails(r: TestResult): void {
     const rows: [string, string][] = [];
     const add = (k: string, v: string | undefined | null) => v && rows.push([k, v]);
-    add("Server", [r.server.name, r.server.location, r.server.url].filter(Boolean).join(" · "));
-    add("Client", [r.client.ip, r.client.family, httpWord(r.client.protocol)].filter(Boolean).join(" · "));
+    add(tr("Server"), [r.server.name, r.server.location, r.server.url].filter(Boolean).join(" · "));
+    add(tr("Client"), [r.client.ip, r.client.family, httpWord(r.client.protocol)].filter(Boolean).join(" · "));
     // The client that ran the test, as it was saved: not the one viewing a saved result.
-    add("Client local address", r.client.local_ip);
-    add("Client device", [r.client.cores ? `${r.client.cores} logical cores` : "", r.client.pressure ? `CPU pressure ${r.client.pressure} at most` : ""].filter(Boolean).join(" · "));
+    add(tr("Client local address"), r.client.local_ip);
+    add(tr("Client device"), [r.client.cores ? tr("{0} logical cores", r.client.cores) : "", r.client.pressure ? tr("CPU pressure {0} at most", knownText(r.client.pressure)) : ""].filter(Boolean).join(" · "));
     // Browser results from before mac_source read theirs from EUI-64 too.
-    add("MAC", r.client.mac && `${r.client.mac}, ${r.client.mac_source === "nic" ? "of the NIC the connection left by" : "read from the IPv6 address (EUI-64)"}`);
-    add("Started", when(r.started_at));
-    add("Configuration", `${r.config.streams} streams · ${r.config.seconds}s per direction${r.config.http ? ` · ${HTTP_NAME[r.config.http]} chosen` : ""}${r.config.one_stream ? " · one stream's download" : ""} · ${r.config.packets} UDP probes every ${r.config.interval_ms} ms`);
+    add("MAC", r.client.mac && `${r.client.mac}, ${r.client.mac_source === "nic" ? tr("of the NIC the connection left by") : tr("read from the IPv6 address (EUI-64)")}`);
+    add(tr("Started"), when(r.started_at));
+    add(tr("Configuration"), tr("{0} streams · {1}s per direction{2}{3} · {4} UDP probes every {5} ms", r.config.streams, r.config.seconds, r.config.http ? tr(" · {0} chosen", HTTP_NAME[r.config.http]) : "", r.config.one_stream ? tr(" · one stream's download") : "", r.config.packets, r.config.interval_ms));
     const lat = r.latency;
-    if (lat) add("Idle latency", `median ${text(ms(lat.median))} · min ${text(ms(lat.min))} · p90 ${text(ms(lat.p90))} · max ${text(ms(lat.max))} · jitter ${text(ms(lat.jitter))} · ${lat.count} samples${lat.lost ? `, ${lat.lost} lost` : ""}`);
+    if (lat) add(tr("Idle latency"), tr("median {0} · min {1} · p90 {2} · max {3} · jitter {4} · {5} samples{6}", text(ms(lat.median)), text(ms(lat.min)), text(ms(lat.p90)), text(ms(lat.max)), text(ms(lat.jitter)), lat.count, lat.lost ? tr(", {0} lost", lat.lost) : ""));
     const tp = (t: ThroughputResult | undefined, d: Direction) => {
       if (!t) return;
       const loaded = t.loaded_latency;
-      const label = d === "download" ? "Download" : "Upload";
-      add(label, `${text(rate(t.mbps))} stable · peak ${text(rate(t.peak_mbps))} · ${bytes(t.bytes)} in ${t.duration_s}s · ${t.streams} streams`);
-      if (t.rate_limit) add(`${label} rate limit`, limitText(t.rate_limit));
-      if (t.server_cpu !== undefined) add(`${label} server CPU`, cpuText(t));
-      add(`${label} device`, deviceText(t));
-      add(`${label} server RTT`, serverRttText(t));
-      if (loaded) add(`Latency during ${d}`, `median ${text(ms(loaded.median))} · p90 ${text(ms(loaded.p90))} · jitter ${text(ms(loaded.jitter))} · ${loaded.count} probes`);
+      const label = d === "download" ? tr("Download") : tr("Upload");
+      add(label, tr("{0} stable · peak {1} · {2} in {3}s · {4} streams", text(rate(t.mbps)), text(rate(t.peak_mbps)), bytes(t.bytes), t.duration_s, t.streams));
+      if (t.rate_limit) add(tr("{0} rate limit", label), limitText(t.rate_limit));
+      if (t.server_cpu !== undefined) add(tr("{0} server CPU", label), cpuText(t));
+      add(tr("{0} device", label), deviceText(t));
+      add(tr("{0} server RTT", label), serverRttText(t));
+      if (loaded) add(d === "download" ? tr("Latency during download") : tr("Latency during upload"), tr("median {0} · p90 {1} · jitter {2} · {3} probes", text(ms(loaded.median)), text(ms(loaded.p90)), text(ms(loaded.jitter)), loaded.count));
     };
     tp(r.download, "download");
     const one = r.one_stream;
-    if (one) add("One stream", `${text(rate(one.mbps))} stable · peak ${text(rate(one.peak_mbps))} · ${bytes(one.bytes)} in ${one.duration_s}s${r.download?.mbps ? ` · ${Math.round((one.mbps / r.download.mbps) * 100)} % of the ${r.download.streams}-stream rate` : ""}`);
-    if (one?.rate_limit) add("One stream rate limit", limitText(one.rate_limit));
-    if (one?.server_cpu !== undefined) add("One stream server CPU", cpuText(one));
-    if (one) add("One stream device", deviceText(one));
-    if (one) add("One stream server RTT", serverRttText(one));
+    if (one) add(tr("One stream"), tr("{0} stable · peak {1} · {2} in {3}s{4}", text(rate(one.mbps)), text(rate(one.peak_mbps)), bytes(one.bytes), one.duration_s, r.download?.mbps ? tr(" · {0} % of the {1}-stream rate", Math.round((one.mbps / r.download.mbps) * 100), r.download.streams) : ""));
+    if (one?.rate_limit) add(tr("One stream rate limit"), limitText(one.rate_limit));
+    if (one?.server_cpu !== undefined) add(tr("One stream server CPU"), cpuText(one));
+    if (one) add(tr("One stream device"), deviceText(one));
+    if (one) add(tr("One stream server RTT"), serverRttText(one));
     tp(r.upload, "upload");
-    if (r.bufferbloat?.grade) add("Bufferbloat", `grade ${r.bufferbloat.grade}`);
-    else if (r.bufferbloat?.withheld) add("Bufferbloat", "no grade: the page's own lateness made most of the rise (device busy)");
+    if (r.bufferbloat?.grade) add(tr("Bufferbloat"), tr("grade {0}", r.bufferbloat.grade));
+    else if (r.bufferbloat?.withheld) add(tr("Bufferbloat"), tr("no grade: the page's own lateness made most of the rise (device busy)"));
     const l = r.loss;
     const lw = l ? lostWays(l) : null;
-    if (l && lw) add("Packet loss", `${text(pct(l.loss_pct))} (${l.lost}/${l.sent}) over ${l.transport === "webrtc" ? "UDP" : "TCP"}${l.up_loss_pct !== null ? ` · upstream (to server) ${counted(l.up_loss_pct, lw.up)} · downstream (from server) ${counted(l.down_loss_pct, lw.down)}` : ""} · ${l.out_of_order} out of order · RTT ${text(ms(l.rtt.median))} · jitter ${text(ms(l.rtt.jitter))}`);
-    if (l && lw && l.lost && lostList(lw)) add("Lost probes", `${lostList(lw, 40)}, of #0–#${l.sent - 1}${lw.counted ? " (placed by the server's counts: which of a run went which way is a guess)" : ""}`);
-    if (l?.device_busy !== undefined) add("Packet loss device", `browser busy/late ${share(l.device_busy)} (95th percentile ${text(ms(l.device_lag_ms ?? 0))})`);
+    if (l && lw) add(tr("Packet loss"), tr("{0} ({1}/{2}) over {3}{4} · {5} out of order · RTT {6} · jitter {7}", text(pct(l.loss_pct)), l.lost, l.sent, l.transport === "webrtc" ? "UDP" : "TCP", l.up_loss_pct !== null ? tr(" · upstream (to server) {0} · downstream (from server) {1}", counted(l.up_loss_pct, lw.up), counted(l.down_loss_pct, lw.down)) : "", l.out_of_order, text(ms(l.rtt.median)), text(ms(l.rtt.jitter))));
+    if (l && lw && l.lost && lostList(lw)) add(tr("Lost probes"), tr("{0}, of #0–#{1}{2}", lostList(lw, 40), l.sent - 1, lw.counted ? tr(" (placed by the server's counts: which of a run went which way is a guess)") : ""));
+    if (l?.device_busy !== undefined) add(tr("Packet loss device"), tr("browser busy/late {0} (95th percentile {1})", share(l.device_busy), text(ms(l.device_lag_ms ?? 0))));
     const call = r.call ?? callQuality(l);
-    const side = (c: CallSide) => `${c.mos.toFixed(2)} MOS, ${rated(c)} · R ${c.r.toFixed(1)} · ${text(pct(c.impaired_pct))} lost or late (${c.late} late) · longest gap ${c.longest_gap_ms} ms · burst ratio ${c.burst_ratio?.toFixed(2) ?? "—"}`;
+    const side = (c: CallSide) => tr("{0} MOS, {1} · R {2} · {3} lost or late ({4} late) · longest gap {5} ms · burst ratio {6}", fixed(c.mos, 2), rated(c), fixed(c.r, 1), text(pct(c.impaired_pct)), c.late, c.longest_gap_ms, c.burst_ratio == null ? "—" : fixed(c.burst_ratio, 2));
     if (call?.basis === "each way" && call.up && call.down) {
-      add("Call, you hear", side(call.down));
-      add("Call, they hear", side(call.up));
-      add("Call", `${text(ms(call.delay_ms))} mouth to ear · ${call.packets} packets every ${call.interval_ms} ms, each direction timed with the server's stamps`);
-    } else if (call) add("Call quality", `${side(call)} · ${text(ms(call.delay_ms))} mouth to ear · ${call.packets} packets every ${call.interval_ms} ms, from round trips`);
+      add(tr("Call, you hear"), side(call.down));
+      add(tr("Call, they hear"), side(call.up));
+      add(tr("Call"), tr("{0} mouth to ear · {1} packets every {2} ms, each direction timed with the server's stamps", text(ms(call.delay_ms)), call.packets, call.interval_ms));
+    } else if (call) add(tr("Call quality"), tr("{0} · {1} mouth to ear · {2} packets every {3} ms, from round trips", side(call), text(ms(call.delay_ms)), call.packets, call.interval_ms));
     const rpm = r.responsiveness ?? responsiveness(r);
     const how = (s: ResponsivenessSide | undefined, v: number | null) =>
-      s ? `${s.rpm.toLocaleString()} (new connections ${text(ms(s.setup_ms))}, ${s.loaded_ms === null ? "no loaded round trips" : `round trips ${text(ms(s.loaded_ms))} ${s.loaded_on === "loaded connection" ? "on the loaded connection" : "beside the load"}`})` : (v?.toLocaleString() ?? "—");
-    if (rpm?.basis === "ippm") add("Responsiveness", `${rpm.rpm.toLocaleString()} RPM by the IETF draft's method · download ${how(rpm.download, rpm.download_rpm)} · upload ${how(rpm.upload, rpm.upload_rpm)}${rpm.idle_setup_ms !== undefined ? ` · a new connection idle: ${text(ms(rpm.idle_setup_ms))}` : ""}`);
-    else if (rpm) add("Responsiveness", `${rpm.rpm.toLocaleString()} RPM · download ${rpm.download_rpm?.toLocaleString() ?? "—"} · upload ${rpm.upload_rpm?.toLocaleString() ?? "—"} · from the latency-under-load probes`);
+      s ? tr("{0} (new connections {1}, {2})", s.rpm.toLocaleString(formatLocale), text(ms(s.setup_ms)), s.loaded_ms === null ? tr("no loaded round trips") : tr("round trips {0} {1}", text(ms(s.loaded_ms)), s.loaded_on === "loaded connection" ? tr("on the loaded connection") : tr("beside the load"))) : (v?.toLocaleString(formatLocale) ?? "—");
+    if (rpm?.basis === "ippm") add(tr("Responsiveness"), tr("{0} RPM by the IETF draft's method · download {1} · upload {2}{3}", rpm.rpm.toLocaleString(formatLocale), how(rpm.download, rpm.download_rpm), how(rpm.upload, rpm.upload_rpm), rpm.idle_setup_ms !== undefined ? tr(" · a new connection idle: {0}", text(ms(rpm.idle_setup_ms))) : ""));
+    else if (rpm) add(tr("Responsiveness"), tr("{0} RPM · download {1} · upload {2} · from the latency-under-load probes", rpm.rpm.toLocaleString(formatLocale), rpm.download_rpm?.toLocaleString(formatLocale) ?? "—", rpm.upload_rpm?.toLocaleString(formatLocale) ?? "—"));
     clear(this.details);
     const table = h("table", { class: "table" }, h("tbody", {}, ...rows.map(([k, v]) => h("tr", {}, h("th", { scope: "row" }, k), h("td", {}, v)))));
     this.details.append(table);
@@ -945,32 +968,71 @@ export class TestView implements View {
     const r = this.result;
     if (!r) return;
     const json = () => JSON.stringify(r, null, 2);
-    const flash = (b: HTMLButtonElement, msg: string) => {
-      const old = b.textContent;
-      b.textContent = msg;
-      setTimeout(() => (b.textContent = old), 1400);
+    const flash = (el: HTMLElement, msg: string) => {
+      const old = el.textContent ?? "";
+      el.textContent = msg;
+      setTimeout(() => (el.textContent = old), 1400);
     };
-    const download = h("button", { class: "btn", type: "button" }, "Download JSON");
+    const download = h("button", { class: "btn", type: "button" }, tr("Download JSON"));
     download.addEventListener("click", () => {
       const a = h("a", { href: URL.createObjectURL(new Blob([json()], { type: "application/json" })), download: `results-${r.started_at.replace(/[:.]/g, "-")}.json` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
-    const copy = h("button", { class: "btn", type: "button" }, "Copy JSON");
-    copy.addEventListener("click", () => void navigator.clipboard.writeText(json()).then(() => flash(copy, "Copied")));
+    const copy = h("button", { class: "btn", type: "button" }, tr("Copy JSON"));
+    copy.addEventListener("click", () => void navigator.clipboard.writeText(json()).then(() => flash(copy, tr("Copied"))));
     this.actions.append(download, copy);
-    if (r.id && this.app.results) {
-      const share = h("button", { class: "btn primary", type: "button" }, "Copy share link");
-      share.addEventListener("click", () => void navigator.clipboard.writeText(`${window.location.origin}${appPath(`/r/${r.id}`)}`).then(() => flash(share, "Link copied")));
+    if (r.id && this.app.results && (!this.app.publicResultLinks || this.shareToken)) {
+      const label = h("span", {}, tr("Copy share link"));
+      const share = h("button", { class: "btn primary", type: "button" }, copyIcon(), label);
+      const url = `${window.location.origin}${appPath(resultRoute(r.id, this.shareToken))}`;
+      share.addEventListener("click", () =>
+        void navigator.clipboard
+          .writeText(url)
+          .then(() => flash(label, tr("Link copied")))
+          .catch((err) => {
+            console.warn("could not copy result link", err);
+            flash(label, tr("Copy failed"));
+          }),
+      );
       this.actions.append(share);
     } else if (r.id) {
       // Read out over the phone: the desk opens it from History.
-      this.actions.append(h("p", { class: "result-id" }, "Result ID ", resultId(r.id), " · read it to the service desk"));
+      this.actions.append(h("p", { class: "result-id" }, tr("Result ID "), resultId(r.id), tr(" · read it to the service desk")));
     }
   }
 }
 
+function copyIcon(): SVGSVGElement {
+  return s(
+    "svg",
+    {
+      class: "glyph",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": 2,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    },
+    s("rect", { x: 8, y: 8, width: 13, height: 13, rx: 2 }),
+    s("path", { d: "M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" }),
+  );
+}
+
+function resultRoute(id: string, token: string): string {
+  return `/r/${encodeURIComponent(id)}${token ? `#share=${encodeURIComponent(token)}` : ""}`;
+}
+
 /** A saved result's ID, as the service desk asks for it: set apart, and copied with a click. */
 function resultId(id: string): HTMLElement {
-  return codeChip(id, "The service desk opens this result by its Result ID.");
+  return codeChip(id, tr("The service desk opens this result by its Result ID."));
+}
+
+function readinessDetail(detail: string): string {
+  const prefix = "Limited by ";
+  return detail.startsWith(prefix)
+    ? tr("Limited by {0}", detail.slice(prefix.length).split(", ").map(knownText).join(", "))
+    : knownText(detail);
 }

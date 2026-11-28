@@ -2,6 +2,7 @@
 // page is shown: HTTP/1.1, HTTP/2 and HTTP/3, WebSocket and UDP, over IPv4 and over IPv6,
 // as the server offers them. Each answer also says what the server saw: the client's
 // address and port, the HTTP version, TLS, the server's own TCP round trip, and its clock.
+import { formatLocale, quantity, t } from "../i18n";
 import { eui64Mac } from "../../engine/addr";
 import { RUNTIME_CLOSE, WsProber } from "../../engine/latency";
 import { NotOffered, RtcProbe, type UdpAddress } from "../../engine/loss";
@@ -12,7 +13,8 @@ import type { App, View } from "../app";
 import { awakeSwitch } from "../awake";
 import { drawTimeline, Lane, type Sample, type Tone } from "../charts/diag";
 import { clear, h, onResize, setText } from "../dom";
-import { bytes, ms, rate, text } from "../format";
+import { errorText } from "../errors";
+import { fixed, bytes, ms, rate, text } from "../format";
 import { RuntimeCounter, reloadButton, sessionEnded, span, strictest, whose } from "../runtime";
 
 type Fam = "IPv4" | "IPv6";
@@ -41,14 +43,14 @@ function httpName(p: string | null | undefined): string {
 
 /** Why a name answered over another HTTP version than its row's (HTTP/1.1 or HTTP/2). */
 function mismatch(want: Http, got: string): string {
-  if (got === "HTTP/3") return "this name offers HTTP/3 (Alt-Svc)";
-  return want === "http2" ? "this name doesn't offer HTTP/2" : "this name offers HTTP/2 too";
+  if (got === "HTTP/3") return t("this name offers HTTP/3 (Alt-Svc)");
+  return want === "http2" ? t("this name doesn't offer HTTP/2") : t("this name offers HTTP/2 too");
 }
 
 // "address : port", spaced so the port can't be read as part of an IPv4 or IPv6 address.
 const hostPort = (ip: string | null | undefined, port: number | null | undefined) => (!ip ? "—" : port ? `${ip} : ${port}` : ip);
-const seconds = (msecs: number) => `${Math.max(1, Math.round(msecs / 1000))}s`; // never wrapped apart
-const famName = (fam: Fam | "Auto") => (fam === "Auto" ? "This address" : fam);
+const seconds = (msecs: number) => t("{0}s", Math.max(1, Math.round(msecs / 1000))); // never wrapped apart
+const famName = (fam: Fam | "Auto") => (fam === "Auto" ? t("This address") : fam);
 
 /** One way of reaching the server, with what its answers have shown. */
 abstract class Method {
@@ -86,14 +88,14 @@ abstract class Method {
     readonly ep: Endpoint,
     protected readonly retryMs: number,
   ) {
-    const timeline = h("canvas", { class: "diag-timeline", role: "img", "aria-label": `${this.label}: answers over the last five minutes` });
+    const timeline = h("canvas", { class: "diag-timeline", role: "img", "aria-label": t("{0}: answers over the last five minutes", this.label) });
     const port = h("span", { class: "diag-port" });
     this.row = {
       root: h("div", { class: "diag-row" }),
       badge: h("span", { class: "diag-badge" }),
       figs: h("span", { class: "diag-figs" }),
       detail: h("span", {}),
-      code: h("button", { class: "btn small diag-code", type: "button", hidden: true }, "Enter access code"),
+      code: h("button", { class: "btn small diag-code", type: "button", hidden: true }, t("Enter access code")),
       port,
       timeline,
       width: 0,
@@ -127,7 +129,7 @@ abstract class Method {
    */
   protected needsCode(): void {
     if (this.tone === "off") return;
-    if (!this.codeLogged) this.view.log(this, "access code required");
+    if (!this.codeLogged) this.view.log(this, t("access code required"));
     this.codeLogged = true;
     this.tone = "trying";
     this.lostRun = 0;
@@ -181,7 +183,7 @@ abstract class Method {
 
   /** An attempt's outcome. Once a method has answered, a miss counts as loss; `why` is
    * what the log says when answers stop. `sent`: when the attempt was made. */
-  record(ok: boolean, rtt: number | null, why = "no answer", sent = Date.now()): void {
+  record(ok: boolean, rtt: number | null, why = t("no answer"), sent = Date.now()): void {
     if (this.stopped || this.tone === "off") return;
     const now = Date.now();
     const up = this.tone === "up" || this.tone === "loss";
@@ -193,8 +195,8 @@ abstract class Method {
     if (ok) {
       this.answeredSent = Math.max(this.answeredSent, sent);
       this.codeLogged = false;
-      if (this.tone === "trying") this.view.log(this, `answering${rtt !== null ? `, ${text(ms(rtt))}` : ""}`);
-      if (this.tone === "loss") this.view.log(this, `answering again after ${seconds(now - this.downSince)}, ${this.lostRun} lost`);
+      if (this.tone === "trying") this.view.log(this, t("answering{0}", rtt !== null ? `, ${text(ms(rtt))}` : ""));
+      if (this.tone === "loss") this.view.log(this, t("answering again after {0}, {1} lost", seconds(now - this.downSince), this.lostRun));
       this.tone = "up";
       this.lostRun = 0;
     } else if (this.tone === "up") {
@@ -220,22 +222,22 @@ abstract class Method {
     const latest = this.samples[this.samples.length - 1];
     r.detail.classList.toggle("diag-warn", this.warn && !this.refused && this.tone !== "off");
     if (this.refused) {
-      setText(r.badge, "Restricted");
-      setText(r.figs, this.kind.startsWith("http") ? `checking every ${seconds(CODE_RETRY_MS)}` : "");
-      setText(r.detail, "access code required");
+      setText(r.badge, t("Restricted"));
+      setText(r.figs, this.kind.startsWith("http") ? t("checking every {0}", seconds(CODE_RETRY_MS)) : "");
+      setText(r.detail, t("access code required"));
     } else if (this.tone === "off") {
-      setText(r.badge, "Not offered");
+      setText(r.badge, t("Not offered"));
       setText(r.figs, "");
       setText(r.detail, this.reason);
     } else if (this.tone === "trying") {
-      setText(r.badge, this.waiting || "No answer yet");
-      setText(r.figs, this.retryMs > 1000 ? `retrying every ${seconds(this.retryMs)}` : "retrying every second");
+      setText(r.badge, this.waiting || t("No answer yet"));
+      setText(r.figs, this.retryMs > 1000 ? t("retrying every {0}", seconds(this.retryMs)) : t("retrying every second"));
       setText(r.detail, this.detail);
     } else {
-      setText(r.badge, this.tone === "up" ? "Answering" : `${this.fellBack ? "Over TCP" : "No answer"} for ${seconds(Date.now() - this.downSince)}`);
+      setText(r.badge, this.tone === "up" ? t("Answering") : t("{0} for {1}", this.fellBack ? t("Over TCP") : t("No answer"), seconds(Date.now() - this.downSince)));
       const now = latest?.ok && latest.rtt !== null ? text(ms(latest.rtt)) : "—";
       const median = got.length ? text(ms(percentile(got, 50))) : "—";
-      setText(r.figs, [this.tone === "up" ? now : "", `median ${median}`, `${lost} of ${recent.length} lost in 1 min`].filter(Boolean).join(" · "));
+      setText(r.figs, [this.tone === "up" ? now : "", t("median {0}", median), t("{0} of {1} lost in 1 min", lost, recent.length)].filter(Boolean).join(" · "));
       setText(r.detail, this.detail);
     }
     drawTimeline(r.timeline, this.samples, r.width);
@@ -293,13 +295,13 @@ class HttpsMethod extends Method {
         const quic = http === "HTTP/3";
         this.view.answered(d, http, this.want, rtt, wall);
         if (d.server.ip) this.server = d.server.ip;
-        const parts = [d.tls ? `${d.tls.protocol} ${d.tls.cipher}` : "", d.server.ip ? `to ${d.server.ip}` : ""];
-        if (d.tcp_rtt_ms !== null) parts.push(`server's TCP RTT ${text(ms(d.tcp_rtt_ms))}`);
+        const parts = [d.tls ? `${d.tls.protocol} ${d.tls.cipher}` : "", d.server.ip ? t("to {0}", d.server.ip) : ""];
+        if (d.tcp_rtt_ms !== null) parts.push(t("server's TCP RTT {0}", text(ms(d.tcp_rtt_ms))));
         if (this.want === "http3" && !quic) return this.overTcp(http, parts, done);
         if (d.server.port) this.port = `${quic ? "UDP" : "TCP"} ${d.server.port}`;
         const want = KINDS[this.want];
         this.warn = http !== "HTTP" && http !== want;
-        this.detail = [this.warn ? `answered over ${http}, not ${want}: ${mismatch(this.want, http)}` : "", ...parts].filter(Boolean).join(" · ");
+        this.detail = [this.warn ? t("answered over {0}, not {1}: {2}", http, want, mismatch(this.want, http)) : "", ...parts].filter(Boolean).join(" · ");
         this.waiting = "";
         this.fellBack = false;
         this.tcpSince = 0;
@@ -321,20 +323,20 @@ class HttpsMethod extends Method {
     if (this.tone === "trying") {
       this.tcpSince ||= Date.now();
       const staying = Date.now() - this.tcpSince >= H3_WAIT_MS;
-      this.waiting = staying ? "Only over TCP" : "Not over HTTP/3 yet";
+      this.waiting = staying ? t("Only over TCP") : t("Not over HTTP/3 yet");
       this.detail = [
         staying
-          ? `answers over ${http} only: ${this.port} may be blocked on the way, or this browser doesn't use HTTP/3`
-          : `answered over ${http}: browsers move to HTTP/3 once the server says it offers it`,
+          ? t("answers over {0} only: {1} may be blocked on the way, or this browser doesn't use HTTP/3", http, this.port)
+          : t("answered over {0}: browsers move to HTTP/3 once the server says it offers it", http),
         ...parts,
       ].join(" · ");
-      if (staying && !this.tcpLogged) this.view.log(this, `only over ${http} so far: ${this.port} may be blocked, or this browser doesn't use HTTP/3`);
+      if (staying && !this.tcpLogged) this.view.log(this, t("only over {0} so far: {1} may be blocked, or this browser doesn't use HTTP/3", http, this.port));
       this.tcpLogged ||= staying;
       this.record(false, null);
     } else {
       this.fellBack = true;
-      this.detail = [`answered over ${http} instead: the browser fell back to TCP, and waits minutes before trying HTTP/3 again`, ...parts].join(" · ");
-      this.record(false, null, `fell back to ${http} over TCP`);
+      this.detail = [t("answered over {0} instead: the browser fell back to TCP, and waits minutes before trying HTTP/3 again", http), ...parts].join(" · ");
+      this.record(false, null, t("fell back to {0} over TCP", http));
     }
   }
 
@@ -356,7 +358,7 @@ class WsMethod extends Method {
   constructor(fam: Fam | "Auto", view: DiagView, ep: Endpoint) {
     super(fam, "ws", view, ep, 1000);
     this.port = `TCP ${new URL(ep.base).port || (ep.base.startsWith("https") ? "443" : "80")}`;
-    this.detail = "its own TCP connection, opened by an HTTP/1.1 upgrade";
+    this.detail = t("its own TCP connection, opened by an HTTP/1.1 upgrade");
   }
 
   tick(): void {
@@ -459,13 +461,13 @@ class UdpMethod extends Method {
         if (path?.port) this.port = `UDP ${path.port}`;
         if (path) this.server = path.address;
         const dtls = path?.dtls ? [path.dtls.version, path.dtls.cipher].filter(Boolean).join(" ") : "";
-        this.detail = [dtls, path ? `to ${path.address}` : "", seen?.ip ? `seen from ${hostPort(seen.ip, seen.port)}` : ""].filter(Boolean).join(" · ") || "WebRTC data channel, no retransmits";
+        this.detail = [dtls, path ? t("to {0}", path.address) : "", seen?.ip ? t("seen from {0}", hostPort(seen.ip, seen.port)) : ""].filter(Boolean).join(" · ") || t("WebRTC data channel, no retransmits");
         this.view.udpPath(this.fam as Fam, path?.address ?? null, path?.port ?? null, seen, path?.local ?? null);
       })
       .catch((err: unknown) => {
         if (err instanceof NotOffered && !this.stopped) {
-          this.off(err.message);
-          this.view.log(this, `not offered: ${err.message}`);
+          this.off(errorText(err));
+          this.view.log(this, t("not offered: {0}", errorText(err)));
         }
       })
       .finally(() => {
@@ -522,19 +524,19 @@ export class DiagView implements View {
   // The server's CPU, for the desk: where it is asked, when last, whether it said no.
   private cpu: { ep: Endpoint; asked: number; off: boolean; busy: boolean | null } | null = null;
   private els!: { you: HTMLElement; clock: HTMLElement; rows: HTMLElement; egress: HTMLElement; cpu: HTMLElement; cpuCard: HTMLElement; log: HTMLElement; notice: HTMLElement };
-  private readonly onVisibility = () => this.log(null, document.hidden ? "tab hidden: browsers slow down timers in background tabs, so gaps may follow" : "tab visible again");
+  private readonly onVisibility = () => this.log(null, document.hidden ? t("tab hidden: browsers slow down timers in background tabs, so gaps may follow") : t("tab visible again"));
 
   constructor(private readonly app: App) {}
 
   mount(root: HTMLElement): void {
-    const copy = h("button", { class: "btn small", type: "button" }, "Copy log");
+    const copy = h("button", { class: "btn small", type: "button" }, t("Copy log"));
     copy.addEventListener("click", () => {
-      const lines = [...this.events].reverse().map((e) => `${new Date(e.t).toLocaleTimeString()}  ${e.who ? `${e.who}: ` : ""}${e.text}`);
+      const lines = [...this.events].reverse().map((e) => `${new Date(e.t).toLocaleTimeString(formatLocale)}  ${e.who ? `${e.who}: ` : ""}${e.text}`);
       navigator.clipboard?.writeText(lines.join("\n")).then(
-        () => setText(copy, "Copied"),
-        () => setText(copy, "Copy failed"),
+        () => setText(copy, t("Copied")),
+        () => setText(copy, t("Copy failed")),
       );
-      setTimeout(() => setText(copy, "Copy log"), 2000);
+      setTimeout(() => setText(copy, t("Copy log")), 2000);
     });
     this.els = {
       you: h("div", { class: "diag-you" }),
@@ -549,15 +551,15 @@ export class DiagView implements View {
     const card = (title: string, note: string, ...body: (HTMLElement | null)[]) =>
       h("section", { class: "card diag-card" }, h("header", { class: "card-head head-inline" }, h("h2", {}, title), note ? h("p", { class: "wide" }, note) : null), ...body);
     this.els.cpuCard = card(
-      "Server CPU",
-      "The server's own figures over the last 30s, for the desk's networks.",
+      t("Server CPU"),
+      t("The server's own figures over the last 30s, for the desk's networks."),
       this.els.cpu,
-      h("p", { class: "diag-note" }, "Workers and nginx are in shares of one core, as top shows each process; Other work and Host, of the host's whole CPU. Other work leaves out texas2step and nginx. A UDP probe costs about the same CPU whatever its size, so Monitor's calls weigh more than their bytes."),
+      h("p", { class: "diag-note" }, t("Workers and nginx are in shares of one core, as top shows each process; Other work and Host, of the host's whole CPU. Other work leaves out texas2step and nginx. A UDP probe costs about the same CPU whatever its size, so Monitor's calls weigh more than their bytes.")),
     );
     this.els.cpuCard.hidden = true;
     this.awakeOpt = awakeSwitch(this.app);
     this.counter = new RuntimeCounter(
-      (limit, whose) => `Time Diag has run since it was last shown or its server changed, counted against ${whose} ${limit} limit. Coming back to Diag counts from zero.`,
+      (limit, whose) => t("Time Diag has run since it was last shown or its server changed, counted against {0} {1} limit. Coming back to Diag counts from zero.", whose, limit),
     );
     root.append(
       h(
@@ -566,31 +568,31 @@ export class DiagView implements View {
         h(
           "div",
           {},
-          h("h1", {}, "Diag"),
-          h("p", { class: "lede wide" }, "Every way this browser can reach the server, tried once a second while this page is shown."),
+          h("h1", {}, t("Diag")),
+          h("p", { class: "lede wide" }, t("Every way this browser can reach the server, tried once a second while this page is shown.")),
           this.els.notice,
         ),
         h("div", { class: "head-actions" }, this.counter.el, this.awakeOpt?.el),
       ),
       h("section", { class: "card diag-card diag-addresses" }, this.els.you, this.els.clock),
       card(
-        "Connection methods",
+        t("Connection methods"),
         "",
         this.els.rows,
         h(
           "p",
           { class: "diag-note" },
-          "Each ping leaves on the left and its pong comes back from the server on the right. Green: answering. Red: answered before, not now. Grey: no answer yet, or not offered. Amber: restricted, access code required.",
+          t("Each ping leaves on the left and its pong comes back from the server on the right. Green: answering. Red: answered before, not now. Grey: no answer yet, or not offered. Amber: restricted, access code required."),
         ),
         h(
           "p",
           { class: "diag-note" },
-          "HTTP/2 carries every request to a server over one TCP connection, as streams inside it, and HTTP/3 does the same over one QUIC connection on UDP; HTTP/1.1 opens a connection for each request in flight, up to six per server. So the Test page's parallel streams are separate TCP connections only over HTTP/1.1. A WebSocket always opens its own TCP connection. Each second's HTTP attempt is a request on the browser's open connection, so a path that breaks shows as requests without answers.",
+          t("HTTP/2 carries every request to a server over one TCP connection, as streams inside it, and HTTP/3 does the same over one QUIC connection on UDP; HTTP/1.1 opens a connection for each request in flight, up to six per server. So the Test page's parallel streams are separate TCP connections only over HTTP/1.1. A WebSocket always opens its own TCP connection. Each second's HTTP attempt is a request on the browser's open connection, so a path that breaks shows as requests without answers."),
         ),
         h(
           "p",
           { class: "diag-note" },
-          "The HTTP/3 row counts only answers over HTTP/3. A browser asks over TCP first, and moves to HTTP/3 once the server says it offers it, so the row starts grey. If it stays on TCP, UDP is blocked on the way, or the browser doesn't use HTTP/3; a browser that falls back to TCP waits minutes before trying HTTP/3 again.",
+          t("The HTTP/3 row counts only answers over HTTP/3. A browser asks over TCP first, and moves to HTTP/3 once the server says it offers it, so the row starts grey. If it stays on TCP, UDP is blocked on the way, or the browser doesn't use HTTP/3; a browser that falls back to TCP waits minutes before trying HTTP/3 again."),
         ),
       ),
       h(
@@ -600,15 +602,15 @@ export class DiagView implements View {
           "div",
           { class: "diag-stack" },
           card(
-            "NAT and egress",
-            "Your address and port as the server sees them, over TCP and over UDP, and this computer's own address where the browser reveals it.",
+            t("NAT and egress"),
+            t("Your address and port as the server sees them, over TCP and over UDP, and this computer's own address where the browser reveals it."),
             this.els.egress,
-            h("p", { class: "diag-note" }, "Behind NAT the ports differ, as they should. Different addresses mean TCP and UDP leave by different routes or NAT pools, as with several internet links or carrier-grade NAT."),
+            h("p", { class: "diag-note" }, t("Behind NAT the ports differ, as they should. Different addresses mean TCP and UDP leave by different routes or NAT pools, as with several internet links or carrier-grade NAT.")),
           ),
           this.els.cpuCard,
         ),
         // The log fills the card, which is as tall as the cards beside it, and scrolls.
-        h("section", { class: "card diag-log-card" }, h("header", { class: "card-head head-inline diag-log-head" }, h("h2", {}, "Events"), copy), h("div", { class: "diag-log-box" }, this.els.log)),
+        h("section", { class: "card diag-log-card" }, h("header", { class: "card-head head-inline diag-log-head" }, h("h2", {}, t("Events")), copy), h("div", { class: "diag-log-box" }, this.els.log)),
       ),
     );
     this.off = this.app.onServer(() => {
@@ -630,7 +632,7 @@ export class DiagView implements View {
     clearInterval(this.timer);
     for (const m of this.methods) m.pause();
     document.removeEventListener("visibilitychange", this.onVisibility);
-    this.log(null, "paused while another page is shown");
+    this.log(null, t("paused while another page is shown"));
     this.app.awake.hold("diag", false);
   }
 
@@ -646,7 +648,7 @@ export class DiagView implements View {
       this.stale = false;
       this.restart(); // another server was chosen meanwhile
     } else {
-      this.log(null, "resumed");
+      this.log(null, t("resumed"));
       for (const [i, m] of this.methods.entries()) m.resume((i * 1000) / this.methods.length);
       this.render();
     }
@@ -685,11 +687,11 @@ export class DiagView implements View {
     this.els.cpuCard.hidden = true;
     clear(this.els.rows);
     if (!info) {
-      this.els.rows.append(h("p", { class: "status" }, "Waiting for the server to answer…"));
+      this.els.rows.append(h("p", { class: "status" }, t("Waiting for the server to answer…")));
       this.render();
       return;
     }
-    this.log(null, `checking ${loc?.name ?? info.server.name}`);
+    this.log(null, t("checking {0}", loc?.name ?? info.server.name));
     const main = new Endpoint(loc?.url ?? "");
     const ws = (fam: Fam | "Auto", ep: Endpoint) => (info.capabilities.websocket ? [new WsMethod(fam, this, ep)] : []);
     // UDP signals over this page's own address; the probe itself is held to one family.
@@ -714,7 +716,7 @@ export class DiagView implements View {
       this.methods.push(...g.methods);
     }
     if (this.groups.length) {
-      this.els.rows.append(h("div", { class: "diag-cols", "aria-hidden": "true" }, h("span", {}, "Method"), h("span", {}, "Pings"), h("span", {}, "State"), h("span", {}, "Last 5 minutes")));
+      this.els.rows.append(h("div", { class: "diag-cols", "aria-hidden": "true" }, h("span", {}, t("Method")), h("span", {}, t("Pings")), h("span", {}, t("State")), h("span", {}, t("Last 5 minutes"))));
     }
     for (const g of this.groups) {
       this.els.rows.append(h("div", { class: "diag-group" }, h("h3", {}, famName(g.fam)), g.server), ...g.methods.map((m) => m.row.root));
@@ -775,15 +777,15 @@ export class DiagView implements View {
     for (const m of this.methods) m.pause();
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.app.awake.hold("diag", false);
-    this.log(null, "stopped at a time limit");
-    this.els.notice.replaceChildren(`${message} Reload the page to start again. `, reloadButton());
+    this.log(null, t("stopped at a time limit"));
+    this.els.notice.replaceChildren(t("{0} Reload the page to start again. ", message), reloadButton());
     this.els.notice.hidden = false;
     this.render();
   }
 
   /** The server ended a session at its session_max_runtime. */
   serverEnded(seconds: unknown = this.app.info?.limits.max_session_seconds): void {
-    this.end(sessionEnded(this.app.info?.server.name ?? "The server", seconds));
+    this.end(sessionEnded(this.app.info?.server.name ?? t("The server"), seconds));
   }
 
   private render(): void {
@@ -791,7 +793,7 @@ export class DiagView implements View {
     this.counter?.setLimit(limit);
     const ran = Date.now() - this.since;
     if (!this.over && !this.away) this.counter?.set(ran);
-    if (limit.ms && !this.over && !this.away && ran >= limit.ms) return this.end(`Stopped after ${span(limit.ms / 1000)}, ${whose(limit)} limit.`);
+    if (limit.ms && !this.over && !this.away && ran >= limit.ms) return this.end(t("Stopped after {0}, {1} limit.", span(limit.ms / 1000), whose(limit)));
     this.askCpu();
     // One button for each address that asks for the code, on the first of its rows.
     const offered = new Set<string>();
@@ -803,7 +805,7 @@ export class DiagView implements View {
     // Each group's server addresses, in its rows' order: one per name, where names differ.
     for (const g of this.groups) {
       const ips = [...new Set(g.methods.map((m) => m.server).filter(Boolean))];
-      setText(g.server, ips.length ? `Server ${ips.join(", ")}` : "");
+      setText(g.server, ips.length ? t("Server {0}", ips.join(", ")) : "");
     }
     this.renderAddresses();
     this.renderEgress();
@@ -816,14 +818,14 @@ export class DiagView implements View {
     for (const fam of ["IPv4", "IPv6"] as const) {
       const ip = this.seen(fam, false)?.client.ip ?? this.seen(fam, true)?.client.ip ?? this.udp[fam]?.seen?.ip ?? null;
       // Before the server answers, no rows are built: the families aren't known yet.
-      const none = !this.groups.length || this.families.has(fam) ? `no answer over ${fam} yet` : "not offered by this server";
-      you.append(h("div", { class: "diag-addr" }, h("span", { class: "diag-fam" }, `Your ${fam}`), h("span", { class: `diag-ip ${fam === "IPv4" ? "v4" : "v6"}${ip ? "" : " none"}` }, ip ?? none)));
+      const none = !this.groups.length || this.families.has(fam) ? t("no answer over {0} yet", fam) : t("not offered by this server");
+      you.append(h("div", { class: "diag-addr" }, h("span", { class: "diag-fam" }, t("Your {0}", fam)), h("span", { class: `diag-ip ${fam === "IPv4" ? "v4" : "v6"}${ip ? "" : " none"}` }, ip ?? none)));
     }
     if (this.offsets.length) {
       const offset = percentile(this.offsets, 50);
       const spread = percentile(this.offsetSpread, 50);
-      const way = offset >= 0 ? "behind" : "ahead of";
-      setText(clock, `Clocks: this browser is ${text(ms(Math.abs(offset)))} ${way} the server (± ${text(ms(spread))})`);
+      const way = offset >= 0 ? t("behind") : t("ahead of");
+      setText(clock, t("Clocks: this browser is {0} {1} the server (± {2})", text(ms(Math.abs(offset))), way, text(ms(spread))));
     } else {
       setText(clock, "");
     }
@@ -840,9 +842,9 @@ export class DiagView implements View {
       const local = this.udp[fam]?.local ?? null;
       let verdict = "—";
       if (tcp?.ip && udp?.ip) {
-        if (tcp.ip !== udp.ip) verdict = "Different addresses";
-        else if (tcp.port && udp.port && tcp.port !== udp.port) verdict = "Same address, other port";
-        else verdict = "Same address";
+        if (tcp.ip !== udp.ip) verdict = t("Different addresses");
+        else if (tcp.port && udp.port && tcp.port !== udp.port) verdict = t("Same address, other port");
+        else verdict = t("Same address");
       }
       const outside = udp?.ip ?? tcp?.ip;
       const mac = fam === "IPv6" ? [local, tcp?.ip, quic?.ip, udp?.ip].map(eui64Mac).find(Boolean) : null;
@@ -855,13 +857,13 @@ export class DiagView implements View {
           h(
             "dl",
             {},
-            ...(local ? row("This computer", local) : []),
-            ...row("Over HTTPS (TCP)", hostPort(tcp?.ip, tcp?.port)),
-            ...(quic ? row("Over HTTP/3 (UDP)", hostPort(quic.ip, quic.port)) : []),
-            ...row("Over UDP (WebRTC)", hostPort(udp?.ip, udp?.port)),
-            ...row("Compared", verdict, false),
-            ...(local && outside ? row("NAT", local === outside ? "none: same address" : `${local} → ${outside}`) : []),
-            ...(mac ? row("MAC", h("span", {}, mac, h("span", { class: "egress-note" }, "read from the IPv6 address (EUI-64)"))) : []),
+            ...(local ? row(t("This computer"), local) : []),
+            ...row(t("Over HTTPS (TCP)"), hostPort(tcp?.ip, tcp?.port)),
+            ...(quic ? row(t("Over HTTP/3 (UDP)"), hostPort(quic.ip, quic.port)) : []),
+            ...row(t("Over UDP (WebRTC)"), hostPort(udp?.ip, udp?.port)),
+            ...row(t("Compared"), verdict, false),
+            ...(local && outside ? row("NAT", local === outside ? t("none: same address") : `${local} → ${outside}`) : []),
+            ...(mac ? row("MAC", h("span", {}, mac, h("span", { class: "egress-note" }, t("read from the IPv6 address (EUI-64)")))) : []),
           ),
         ),
       );
@@ -892,27 +894,27 @@ export class DiagView implements View {
     clear(this.els.cpu);
     const now = f.now;
     if (!now) {
-      this.els.cpu.append(h("p", { class: "status" }, "No figures yet: the server writes them every 5s."));
+      this.els.cpu.append(h("p", { class: "status" }, t("No figures yet: the server writes them every 5s.")));
       return;
     }
     const refusing = f.busy?.refusing ?? false;
-    if (cpu.busy !== null && cpu.busy !== refusing) this.log(null, refusing ? "server busy with other work: new tests refused" : "server no longer busy: tests let in again");
+    if (cpu.busy !== null && cpu.busy !== refusing) this.log(null, refusing ? t("server busy with other work: new tests refused") : t("server no longer busy: tests let in again"));
     cpu.busy = refusing;
-    const share = (v: number) => `${v < 0.095 ? (v * 100).toFixed(1) : Math.round(v * 100)}%`;
+    const share = (v: number) => `${v < 0.095 ? fixed((v * 100), 1) : Math.round(v * 100)}%`;
     const row = (term: string, value: string, note = "") => [h("dt", {}, term), h("dd", {}, value, note ? h("span", { class: "egress-note" }, note) : null)];
-    const busy = f.busy ? (refusing ? `Refusing new tests: past cpu_busy_percent, ${f.busy.percent}%` : `New tests refused past ${f.busy.percent}%`) : "";
+    const busy = f.busy ? (refusing ? t("Refusing new tests: past cpu_busy_percent, {0}%", f.busy.percent) : t("New tests refused past {0}%", f.busy.percent)) : "";
     const tests = now.sent_mbps + now.received_mbps;
     const memory = now.workers.reduce((n, w) => n + w.memory, 0);
     this.els.cpu.append(
       h(
         "dl",
         {},
-        ...row("Workers", `${share(now.texas2step)} of a core`, now.workers.map((w) => `${w.pid}: ${share(w.cpu)}`).join(" · ")),
-        ...(now.nginx !== null ? row("nginx", `${share(now.nginx)} of a core`) : []),
-        ...(now.other !== null ? row("Other work", `${share(now.other)} of the host's CPU`, busy) : []),
-        ...(now.host !== null ? row("Host", `${share(now.host)} of the host's CPU${now.cores ? `, ${now.cores} cores` : ""}`) : []),
-        ...row("Serving", `${now.sessions} UDP session${now.sessions === 1 ? "" : "s"} · ${Math.round(now.probes_per_s).toLocaleString()}\u00a0probes/s · tests ${text(rate(tests)).replace(" ", "\u00a0")}`),
-        ...row("Memory", bytes(memory)),
+        ...row(t("Workers"), t("{0} of a core", share(now.texas2step)), now.workers.map((w) => `${w.pid}: ${share(w.cpu)}`).join(" · ")),
+        ...(now.nginx !== null ? row("nginx", t("{0} of a core", share(now.nginx))) : []),
+        ...(now.other !== null ? row(t("Other work"), t("{0} of the host's CPU", share(now.other)), busy) : []),
+        ...(now.host !== null ? row(t("Host"), t("{0} of the host's CPU{1}", share(now.host), now.cores ? t(", {0} cores", now.cores) : "")) : []),
+        ...row(t("Serving"), t("{0} · {1} probes/s · tests {2}", quantity("udpSessions", now.sessions), Math.round(now.probes_per_s).toLocaleString(formatLocale), text(rate(tests)).replace(" ", "\u00a0"))),
+        ...row(t("Memory"), bytes(memory)),
       ),
     );
   }
@@ -922,9 +924,9 @@ export class DiagView implements View {
     this.logShown = this.events.length;
     clear(this.els.log);
     for (const e of [...this.events].reverse().slice(0, 100)) {
-      this.els.log.append(h("li", {}, h("time", {}, new Date(e.t).toLocaleTimeString()), e.who ? h("strong", {}, e.who) : null, h("span", {}, e.text)));
+      this.els.log.append(h("li", {}, h("time", {}, new Date(e.t).toLocaleTimeString(formatLocale)), e.who ? h("strong", {}, e.who) : null, h("span", {}, e.text)));
     }
-    if (!this.events.length) this.els.log.append(h("li", { class: "none" }, "Nothing yet."));
+    if (!this.events.length) this.els.log.append(h("li", { class: "none" }, t("Nothing yet.")));
   }
 }
 

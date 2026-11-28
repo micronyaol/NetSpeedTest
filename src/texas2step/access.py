@@ -112,6 +112,24 @@ def read_key(path: str | Path) -> bytes:
         raise AccessError(f"{path}: {exc}") from None
 
 
+def result_link_token(key: bytes, server_id: str, result_id: str) -> str:
+    """A signed bearer token for one result, independent of its short spoken ID."""
+    message = (
+        b"texas2step-result-link-v1\0"
+        + server_id.encode("utf-8")
+        + b"\0"
+        + result_id.encode("utf-8")
+    )
+    signature = hmac.new(key, message, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(signature).rstrip(b"=").decode("ascii")
+
+
+def valid_result_link(key: bytes, server_id: str, result_id: str, token: str) -> bool:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return False
+    return hmac.compare_digest(token, result_link_token(key, server_id, result_id))
+
+
 def write_key(path: str | Path, text: str) -> None:
     parse_key(text)
     write_secret(path, text.strip() + "\n")

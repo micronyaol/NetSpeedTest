@@ -4,6 +4,7 @@
 // server's on any one session (session_max_runtime). Either way the page stops as it does
 // for another page, keeps what it shows, and starts again only once it's reloaded. Where
 // a page is limited, a small Runtime box on it counts the time against the limit.
+import { t } from "./i18n";
 import type { ServerInfo } from "../types";
 import { h, setText } from "./dom";
 
@@ -39,16 +40,16 @@ export function strictest(page: Page, servers: (ServerInfo | null | undefined)[]
 
 /** Whose limit, for a sentence: "this site's", "Dallas's". */
 export function whose(limit: Limit): string {
-  return limit.who ? `${limit.who}'s` : "this site's";
+  return limit.who ? t("{0}'s", limit.who) : t("this site's");
 }
 
 /** A small box with the time counted against the page's limit: "312s of 900s". Hidden
  * while there is none; the limit may change as the servers tested do. */
 export class RuntimeCounter {
   readonly el: HTMLElement;
-  private readonly ran = h("span", { class: "runtime-ran" }, "0s");
+  private readonly ran = h("span", { class: "runtime-ran" }, t("{0}s", 0));
   private readonly of = h("span", {});
-  private readonly label = h("span", { class: "opt-label" }, "Runtime");
+  private readonly label = h("span", { class: "opt-label" }, t("Runtime"));
   private readonly box = h("span", { class: "runtime", role: "timer" }, this.ran, this.of);
   private limit: Limit = { ms: 0, who: null };
 
@@ -61,31 +62,31 @@ export class RuntimeCounter {
     if (limit.ms === this.limit.ms && limit.who === this.limit.who) return;
     this.limit = limit;
     this.el.hidden = !limit.ms;
-    setText(this.of, `of ${limit.ms / 1000}s`);
+    setText(this.of, t("of {0}s", limit.ms / 1000));
     this.label.title = this.box.title = this.hint(span(limit.ms / 1000), whose(limit));
   }
 
   /** Show `ms` of running, up to the limit. */
   set(ms: number): void {
-    setText(this.ran, `${Math.floor(Math.min(Math.max(ms, 0), this.limit.ms) / 1000)}s`);
+    setText(this.ran, t("{0}s", Math.floor(Math.min(Math.max(ms, 0), this.limit.ms) / 1000)));
   }
 }
 
 /** A limit as the page says it: "90s", "15 min", "1 h", "1 h 30 min". Units never wrap. */
 export function span(seconds: number): string {
-  if (seconds < 120) return `${Math.round(seconds)}s`;
+  if (seconds < 120) return t("{0}s", Math.round(seconds));
   const min = Math.round(seconds / 60);
-  if (min < 60) return `${min}\u00a0min`;
-  const hours = `${Math.floor(min / 60)}\u00a0h`;
-  return min % 60 ? `${hours} ${min % 60}\u00a0min` : hours;
+  if (min < 60) return t("{0} min", min);
+  const hours = t("{0} h", Math.floor(min / 60));
+  return min % 60 ? t("{0} {1} min", hours, min % 60) : hours;
 }
 
 /** Why a server ended a session, from its session_max_runtime where it gave it. */
 export function sessionEnded(name: string, seconds: unknown): string {
-  return typeof seconds === "number" && seconds > 0 ? `${name} ends each session after ${span(seconds)}.` : `${name} ended the session at its time limit.`;
+  return typeof seconds === "number" && seconds > 0 ? t("{0} ends each session after {1}.", name, span(seconds)) : t("{0} ended the session at its time limit.", name);
 }
 
 /** The way on, once a limit is reached. */
 export function reloadButton(): HTMLButtonElement {
-  return h("button", { class: "btn small urgent", type: "button", onclick: () => window.location.reload() }, "Reload page");
+  return h("button", { class: "btn small urgent", type: "button", onclick: () => window.location.reload() }, t("Reload page"));
 }

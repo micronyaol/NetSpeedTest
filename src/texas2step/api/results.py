@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__
+from ..access import result_link_token
 from .meta import client_address
 
 router = APIRouter(prefix="/api/v1/results", tags=["results"])
@@ -49,7 +50,12 @@ async def save(request: Request) -> dict[str, Any]:
     if isinstance(server, dict) and not server.get("version") and server.get("id") == own:
         server["version"] = __version__
     ip, _ = client_address(request)
-    return await run_in_threadpool(store.add, result, ip)
+    saved = await run_in_threadpool(store.add, result, ip)
+    if request.app.state.settings.public_result_links:
+        saved["share_token"] = result_link_token(
+            request.app.state.result_link_key, request.app.state.settings.server_id, saved["id"]
+        )
+    return saved
 
 
 @router.get("", summary="Recent results (summaries)")
@@ -68,3 +74,18 @@ async def one(rid: str, request: Request) -> dict[str, Any]:
     if result is None:
         raise HTTPException(404, "no such result")
     return result
+
+
+@router.get("/{rid}/share", summary="Create a signed link to one saved result")
+async def share(rid: str, request: Request) -> dict[str, str]:
+    if not request.app.state.settings.public_result_links:
+        raise HTTPException(404, "public result links are disabled")
+    result = await run_in_threadpool(_store(request).get, rid.strip())
+    if result is None:
+        raise HTTPException(404, "no such result")
+    token = result_link_token(
+        request.app.state.result_link_key,
+        request.app.state.settings.server_id,
+        result["id"],
+    )
+    return {"token": token}

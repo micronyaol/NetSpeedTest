@@ -5,29 +5,39 @@
 // "system" leaves the attribute off, so the page follows the OS light/dark setting. An
 // inline script in index.html applies the saved theme (or the site's default) before
 // first paint; this module takes over from there.
+import { t } from "./i18n";
 import { h, s } from "./dom";
 
 export const THEMES = [
-  { id: "system", label: "Match system" },
-  { id: "light", label: "Light" },
-  { id: "dark", label: "Dark" },
-  { id: "america", label: "America" },
-  { id: "energy", label: "Energy" },
-  { id: "federal", label: "Federal" },
-  { id: "military", label: "Military" },
-  { id: "texas", label: "Texas" },
+  { id: "system", label: t("Match system") },
+  { id: "light", label: t("Light") },
+  { id: "dark", label: t("Dark") },
+  { id: "america", label: t("America") },
+  { id: "energy", label: t("Energy") },
+  { id: "federal", label: t("Federal") },
+  { id: "military", label: t("Military") },
+  { id: "texas", label: t("Texas") },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
 
 const KEY = "t2s.theme";
 const EVENT = "t2s:theme";
-const isTheme = (value: unknown): value is ThemeId => THEMES.some((t) => t.id === value);
+export function offeredThemes() {
+  const options = document.documentElement.dataset.themeOptions;
+  if (!options) return THEMES;
+  const ids = new Set(options.split(/\s+/));
+  const offered = THEMES.filter((theme) => ids.has(theme.id));
+  return offered.length ? offered : THEMES;
+}
+
+const isTheme = (value: unknown): value is ThemeId =>
+  offeredThemes().some((theme) => theme.id === value);
 
 /** The site's default theme, which the server writes onto <html>. */
 function siteDefault(): ThemeId {
   const value = document.documentElement.dataset.defaultTheme;
-  return isTheme(value) ? value : "system";
+  return isTheme(value) ? value : offeredThemes()[0].id;
 }
 
 function current(): ThemeId {
@@ -94,12 +104,13 @@ export function mountThemeMenu(root: HTMLElement | null): void {
   announceChanges();
   if (!root) return;
 
+  const themes = offeredThemes();
   const check = () =>
     s("svg", { class: "theme-check", viewBox: "0 0 24 24", "aria-hidden": "true" }, s("path", { d: "M5 12.5l4.5 4.5L19 7.5" }));
-  const items = THEMES.map((t) =>
+  const items = themes.map((t) =>
     h("button", { class: "theme-item", type: "button", role: "menuitemradio", "data-value": t.id }, swatch(t.id), h("span", {}, t.label), check()),
   );
-  const pop = h("div", { class: "theme-pop", role: "menu", id: "theme-pop", "aria-label": "Theme", hidden: true }, h("div", { class: "theme-pop-title", "aria-hidden": "true" }, "Theme"), ...items);
+  const pop = h("div", { class: "theme-pop", role: "menu", id: "theme-pop", "aria-label": t("Theme"), hidden: true }, h("div", { class: "theme-pop-title", "aria-hidden": "true" }, t("Theme")), ...items);
   const button = h(
     "button",
     { class: "icon-btn", type: "button", "aria-haspopup": "menu", "aria-expanded": "false", "aria-controls": "theme-pop" },
@@ -116,9 +127,9 @@ export function mountThemeMenu(root: HTMLElement | null): void {
 
   const show = () => {
     const theme = current();
-    const label = THEMES.find((t) => t.id === theme)!.label;
-    button.setAttribute("aria-label", `Theme: ${label}`);
-    button.title = `Theme: ${label}`;
+    const label = themes.find((t) => t.id === theme)!.label;
+    button.setAttribute("aria-label", t("Theme: {0}", label));
+    button.title = t("Theme: {0}", label);
     for (const item of items) item.setAttribute("aria-checked", String(item.dataset.value === theme));
   };
 

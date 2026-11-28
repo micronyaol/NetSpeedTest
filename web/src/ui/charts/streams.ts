@@ -1,8 +1,9 @@
 // Per-stream throughput: how evenly the parallel flows shared the path.
+import { locale, t } from "../i18n";
 import { fairness } from "../../engine/stats";
 import type { Direction } from "../../types";
 import { clear, h, onResize, s } from "../dom";
-import { rate, text } from "../format";
+import { fixed, rate, text } from "../format";
 import { hideTip, showTip } from "../tooltip";
 import { legend, linear } from "./common";
 
@@ -16,14 +17,14 @@ export class StreamsChart {
   private width = 0;
 
   constructor() {
-    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": "Throughput per parallel stream" });
+    this.plot = h("div", { class: "chart-plot", role: "img", "aria-label": t("Throughput per parallel stream") });
     this.summary = h("div", { class: "fairness" });
     this.el = h(
       "div",
       { class: "chart" },
       legend([
-        { label: "Download", color: COLOR.download, shape: "square" },
-        { label: "Upload", color: COLOR.upload, shape: "square" },
+        { label: t("Download"), color: COLOR.download, shape: "square" },
+        { label: t("Upload"), color: COLOR.upload, shape: "square" },
       ]),
       this.plot,
       this.summary,
@@ -71,7 +72,7 @@ export class StreamsChart {
         const path = `M${m.left},${y}H${m.left + w - r}Q${m.left + w},${y} ${m.left + w},${y + r}V${y + bar - r}Q${m.left + w},${y + bar} ${m.left + w - r},${y + bar}H${m.left}Z`;
         const el = s("path", { d: path, class: "bar", style: `fill:${COLOR[d]}` });
         el.addEventListener("pointermove", (ev) =>
-          showTip(ev.clientX, ev.clientY, `Stream ${i + 1}`, [{ value: text(rate(v)), label: d, color: COLOR[d], shape: "square" }]),
+          showTip(ev.clientX, ev.clientY, t("Stream {0}", i + 1), [{ value: text(rate(v)), label: locale === "ru" ? t(d === "download" ? "Download" : "Upload") : d, color: COLOR[d], shape: "square" }]),
         );
         el.addEventListener("pointerleave", hideTip);
         svg.append(el);
@@ -80,7 +81,7 @@ export class StreamsChart {
         }
       });
     }
-    if (!n) svg.append(s("text", { x: W / 2, y: H / 2, class: "empty", "text-anchor": "middle" }, "Per-stream rates appear after each phase"));
+    if (!n) svg.append(s("text", { x: W / 2, y: H / 2, class: "empty", "text-anchor": "middle" }, t("Per-stream rates appear after each phase")));
     clear(this.plot);
     this.plot.append(svg);
 
@@ -91,10 +92,10 @@ export class StreamsChart {
       this.summary.append(
         h(
           "span",
-          { class: "fair-item", title: "Jain's fairness index: 100% means every stream got an equal share" },
+          { class: "fair-item", title: t("Jain's fairness index: 100% means every stream got an equal share") },
           h("span", { class: "legend-key square", style: `--key:${COLOR[d]}` }),
-          `${d === "download" ? "Download" : "Upload"} fairness `,
-          h("strong", {}, `${(f * 100).toFixed(1)}%`),
+          t("{0} fairness ", d === "download" ? t("Download") : t("Upload")),
+          h("strong", {}, `${fixed((f * 100), 1)}%`),
         ),
       );
     }

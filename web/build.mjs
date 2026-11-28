@@ -40,6 +40,7 @@ const options = {
   entryNames: "[name]",
   bundle: true,
   minify: !watch,
+  charset: "utf8",
   sourcemap: watch ? "inline" : false,
   target: ["chrome110", "firefox115", "safari16.4", "edge110"],
   format: "esm",

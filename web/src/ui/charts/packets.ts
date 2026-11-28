@@ -1,6 +1,7 @@
 // Every UDP probe as one cell, in send order: shade = round-trip time, red = lost, with an
 // arrow for the way it was lost where the server's record says: up on the way to the
 // server, down on the way back.
+import { t } from "../i18n";
 import { cssVar, h, onResize, pointerIn } from "../dom";
 import { ms, text } from "../format";
 import { isDarkTheme, onThemeChange } from "../theme";
@@ -28,7 +29,7 @@ export class PacketGrid {
   private scale: HTMLElement;
 
   constructor() {
-    this.canvas = h("canvas", { class: "packet-canvas", role: "img", "aria-label": "Packet-by-packet UDP results" });
+    this.canvas = h("canvas", { class: "packet-canvas", role: "img", "aria-label": t("Packet-by-packet UDP results") });
     this.scale = h("div", { class: "packet-scale" });
     this.el = h("div", { class: "chart packets" }, this.canvas, this.scale);
     onResize(this.el, (w) => {
@@ -146,14 +147,14 @@ export class PacketGrid {
   private drawScale(stops: string[]): void {
     const has = this.hi >= this.lo && Number.isFinite(this.lo);
     this.scale.replaceChildren(
-      h("span", { class: "scale-label" }, has ? text(ms(this.lo)) : "fast"),
+      h("span", { class: "scale-label" }, has ? text(ms(this.lo)) : t("fast")),
       h("span", { class: "scale-bar", style: `background:linear-gradient(90deg, ${stops.join(",")})` }),
-      h("span", { class: "scale-label" }, has ? `${text(ms(this.hi))}+` : "slow"),
+      h("span", { class: "scale-label" }, has ? `${text(ms(this.hi))}+` : t("slow")),
       h("span", { class: "scale-gap" }),
       h("span", { class: "legend-key square", style: "--key:var(--critical)" }),
-      h("span", { class: "scale-label" }, this.ways ? "lost: ▲ to server, ▼ from server" : "lost"),
+      h("span", { class: "scale-label" }, this.ways ? t("lost: ▲ to server, ▼ from server") : t("lost")),
       h("span", { class: "legend-key square", style: "--key:var(--axis)" }),
-      h("span", { class: "scale-label" }, "in flight"),
+      h("span", { class: "scale-label" }, t("in flight")),
     );
   }
 
@@ -165,8 +166,8 @@ export class PacketGrid {
     const i = row * cols + col;
     const cell = this.cells[i];
     if (cell === undefined || col >= cols) return hideTip();
-    const value = typeof cell === "number" ? text(ms(cell)) : LOST.includes(cell) ? "Lost" : cell === "inflight" ? "In flight" : "Not sent";
-    const label = typeof cell === "number" ? "round trip" : cell === "up" ? "on the way to the server" : cell === "down" ? "on the way back from the server" : "";
-    showTip(ev.clientX, ev.clientY, `Probe #${i}`, [{ value, label }]);
+    const value = typeof cell === "number" ? text(ms(cell)) : LOST.includes(cell) ? t("Lost") : cell === "inflight" ? t("In flight") : t("Not sent");
+    const label = typeof cell === "number" ? t("round trip") : cell === "up" ? t("on the way to the server") : cell === "down" ? t("on the way back from the server") : "";
+    showTip(ev.clientX, ev.clientY, t("Probe #{0}", i), [{ value, label }]);
   }
 }

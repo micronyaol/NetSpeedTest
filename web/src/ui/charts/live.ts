@@ -3,11 +3,12 @@
 // and a per-second loss strip underneath, where a call's score marks each 10 seconds. It
 // draws one series, or two (one per server) on shared axes, so two paths can be compared
 // directly. Stopped, it holds still where it stopped.
+import { formatLocale, t as tr } from "../i18n";
 import type { Slice } from "../../engine/stream";
 import type { Way } from "../../engine/ways";
 import type { CallRating } from "../../types";
 import { clear, cssVar, h, onResize, pointerIn } from "../dom";
-import { compact, ms, niceTicks, pct, text } from "../format";
+import { fixed, compact, ms, niceTicks, pct, text } from "../format";
 import { onSizeChange } from "../size";
 import { onThemeChange } from "../theme";
 import { hideTip, showTip, type TipRow } from "../tooltip";
@@ -21,10 +22,10 @@ export interface LiveSample {
 }
 
 const WAY_WORDS: Record<Way, string> = {
-  up: "on the way to the server",
-  down: "on the way back",
-  held: "held back by the server",
-  unknown: "which way isn't known",
+  up: tr("on the way to the server"),
+  down: tr("on the way back"),
+  held: tr("held back by the server"),
+  unknown: tr("which way isn't known"),
 };
 
 export interface LiveSeries {
@@ -43,7 +44,7 @@ const RATING_INK: Record<CallRating, string> = {
   poor: "--serious",
   bad: "--critical",
 };
-const RATING_WORD: Record<CallRating, string> = { excellent: "Excellent", good: "Good", fair: "Fair", poor: "Poor", bad: "Bad" };
+const RATING_WORD: Record<CallRating, string> = { excellent: tr("Excellent"), good: tr("Good"), fair: tr("Fair"), poor: tr("Poor"), bad: tr("Bad") };
 
 export class LiveChart {
   readonly el: HTMLElement;
@@ -62,9 +63,9 @@ export class LiveChart {
   private m = { top: 14, right: 12, bottom: 24, left: 46 };
 
   constructor() {
-    this.canvas = h("canvas", { class: "live-canvas", role: "img", "aria-label": "Round-trip time over the monitoring window" });
+    this.canvas = h("canvas", { class: "live-canvas", role: "img", "aria-label": tr("Round-trip time over the monitoring window") });
     this.stripBox = h("div", {});
-    this.stripLabel = h("div", { class: "strip-label" }, "Loss per second");
+    this.stripLabel = h("div", { class: "strip-label" }, tr("Loss per second"));
     this.el = h("div", { class: "chart live" }, this.canvas, this.stripBox);
     this.setSeries([LONE]);
     onResize(this.el, (w) => {
@@ -96,7 +97,7 @@ export class LiveChart {
     // One label for every strip; with two servers, each strip names its own at its left edge.
     this.stripBox.append(this.stripLabel);
     this.strips = this.series.map((s, i) => {
-      const strip = h("canvas", { class: "loss-strip", role: "img", "aria-label": s.label ? `Packet loss per second, ${s.label}` : "Packet loss per second" });
+      const strip = h("canvas", { class: "loss-strip", role: "img", "aria-label": s.label ? tr("Packet loss per second, {0}", s.label) : tr("Packet loss per second") });
       strip.addEventListener("pointermove", (ev) => this.stripTip(ev, strip, i));
       strip.addEventListener("pointerleave", () => hideTip());
       this.stripBox.append(strip);
@@ -110,7 +111,7 @@ export class LiveChart {
    * profile. */
   setCalls(calls: (Slice[] | null)[]): void {
     this.calls = calls;
-    const label = calls.some((c) => c) ? "Loss per second · call quality per 10s" : "Loss per second";
+    const label = calls.some((c) => c) ? tr("Loss per second · call quality per 10s") : tr("Loss per second");
     if (this.stripLabel.textContent !== label) this.stripLabel.textContent = label;
     this.draw();
   }
@@ -230,10 +231,10 @@ export class LiveChart {
     ctx.textBaseline = "alphabetic";
     const step = this.windowS <= 60 ? 10 : this.windowS <= 300 ? 60 : 180;
     for (let s = 0; s <= this.windowS; s += step) {
-      ctx.fillText(s === 0 ? "now" : `−${s >= 60 ? `${s / 60}m` : `${s}s`}`, x(now - s * 1000), H - 6);
+      ctx.fillText(s === 0 ? tr("now") : `−${s >= 60 ? tr("{0}m", s / 60) : tr("{0}s", s)}`, x(now - s * 1000), H - 6);
     }
     ctx.textAlign = "left";
-    ctx.fillText("ms", 4, top);
+    ctx.fillText(tr("ms"), 4, top);
 
     const plotted = data.reduce((n, d) => n + d.length, 0);
     const dense = plotted > (W - left - right) / 3;
@@ -361,7 +362,7 @@ export class LiveChart {
       ctx.beginPath();
       ctx.roundRect(x0 + 1.5, H - 2, x1 - x0 - 3, 2, 1);
       ctx.fill();
-      const label = s.dead ? "—" : s.call!.mos.toFixed(1);
+      const label = s.dead ? "—" : fixed(s.call!.mos, 1);
       const w = ctx.measureText(label).width + 10;
       if (x1 - x0 < w + 6) continue;
       const cx = (x0 + x1) / 2;
@@ -388,27 +389,27 @@ export class LiveChart {
     const rows: TipRow[] = [];
     if (inSecond.length) {
       const lost = inSecond.filter((d) => d.rtt === null);
-      rows.push({ value: text(pct((lost.length / inSecond.length) * 100)), label: `${who}lost in this second (${lost.length} of ${inSecond.length})` });
+      rows.push({ value: text(pct((lost.length / inSecond.length) * 100)), label: tr("{0}lost in this second ({1} of {2})", who, lost.length, inSecond.length) });
       const up = lost.filter((d) => d.way === "up").length;
       const down = lost.filter((d) => d.way === "down").length;
-      if (up || down) rows.push({ value: `↑ ${up} · ↓ ${down}`, label: "to the server · on the way back" });
+      if (up || down) rows.push({ value: `↑ ${up} · ↓ ${down}`, label: tr("to the server · on the way back") });
     }
     const s = (this.calls[i] ?? []).find((c) => t >= c.start && t < c.end);
-    if (s && (s.dead || !s.call)) rows.push({ value: "No packets came back", label: `in these 10s, ${s.sent} sent` });
+    if (s && (s.dead || !s.call)) rows.push({ value: tr("No packets came back"), label: tr("in these 10s, {0} sent", s.sent) });
     else if (s?.call) {
       const c = s.call;
-      const rated = (r: CallRating, mos: number) => `${mos.toFixed(1)} · ${RATING_WORD[r]}`;
-      rows.push({ value: rated(c.rating, c.mos), label: "call quality, these 10s", color: `var(${RATING_INK[c.rating]})`, shape: "dot" });
+      const rated = (r: CallRating, mos: number) => `${fixed(mos, 1)} · ${RATING_WORD[r]}`;
+      rows.push({ value: rated(c.rating, c.mos), label: tr("call quality, these 10s"), color: `var(${RATING_INK[c.rating]})`, shape: "dot" });
       if (c.down && c.up) {
-        rows.push({ value: rated(c.down.rating, c.down.mos), label: "you hear" });
-        rows.push({ value: rated(c.up.rating, c.up.mos), label: "the other end hears" });
+        rows.push({ value: rated(c.down.rating, c.down.mos), label: tr("you hear") });
+        rows.push({ value: rated(c.up.rating, c.up.mos), label: tr("the other end hears") });
       }
-      rows.push({ value: `${c.longest_gap_ms.toLocaleString()} ms`, label: "longest gap" });
-      rows.push({ value: text(pct((s.lost / Math.max(1, s.sent)) * 100)), label: `lost, ${c.late} late` });
-      if (s.frames) rows.push({ value: text(pct((s.frames.hit / Math.max(1, s.frames.total)) * 100)), label: `of ${s.frames.total} video frames hit` });
+      rows.push({ value: tr("{0} ms", c.longest_gap_ms.toLocaleString(formatLocale)), label: tr("longest gap") });
+      rows.push({ value: text(pct((s.lost / Math.max(1, s.sent)) * 100)), label: tr("lost, {0} late", c.late) });
+      if (s.frames) rows.push({ value: text(pct((s.frames.hit / Math.max(1, s.frames.total)) * 100)), label: tr("of {0} video frames hit", s.frames.total) });
     }
     if (!rows.length) return hideTip();
-    const title = s ? `${new Date(s.start).toLocaleTimeString()} – ${new Date(s.end).toLocaleTimeString()}` : new Date(from + second * 1000).toLocaleTimeString();
+    const title = s ? `${new Date(s.start).toLocaleTimeString(formatLocale)} – ${new Date(s.end).toLocaleTimeString(formatLocale)}` : new Date(from + second * 1000).toLocaleTimeString(formatLocale);
     showTip(ev.clientX, ev.clientY, title, rows);
   }
 
@@ -431,21 +432,21 @@ export class LiveChart {
     });
     const at = rows.map((r) => r.best).find((b) => b);
     if (!at) return hideTip();
-    const rtt = (b: LiveSample | undefined) => (!b ? "—" : b.rtt === null ? "Lost" : text(ms(b.rtt)));
+    const rtt = (b: LiveSample | undefined) => (!b ? "—" : b.rtt === null ? tr("Lost") : text(ms(b.rtt)));
     // A lost probe: its number, and which way it was lost where known.
-    const lostAs = (b: LiveSample | undefined) => (b?.rtt === null ? [b.seq !== undefined ? `#${b.seq}` : "", b.way ? WAY_WORDS[b.way] : "not placed yet"].filter(Boolean).join(", ") : "");
+    const lostAs = (b: LiveSample | undefined) => (b?.rtt === null ? [b.seq !== undefined ? `#${b.seq}` : "", b.way ? WAY_WORDS[b.way] : tr("not placed yet")].filter(Boolean).join(", ") : "");
     if (rows.length === 1) {
       const [r] = rows as [(typeof rows)[number]];
-      return showTip(ev.clientX, ev.clientY, new Date(at.t).toLocaleTimeString(), [
-        { value: rtt(r.best), label: r.best?.rtt === null ? lostAs(r.best) : "round trip", color: `var(${r.s.token})`, shape: "dot" },
-        { value: r.loss, label: "loss in this second" },
+      return showTip(ev.clientX, ev.clientY, new Date(at.t).toLocaleTimeString(formatLocale), [
+        { value: rtt(r.best), label: r.best?.rtt === null ? lostAs(r.best) : tr("round trip"), color: `var(${r.s.token})`, shape: "dot" },
+        { value: r.loss, label: tr("loss in this second") },
       ]);
     }
     showTip(
       ev.clientX,
       ev.clientY,
-      new Date(at.t).toLocaleTimeString(),
-      rows.map((r) => ({ value: rtt(r.best), label: [r.s.label, lostAs(r.best), `${r.loss} loss this second`].filter(Boolean).join(" · "), color: `var(${r.s.token})`, shape: "dot" as const })),
+      new Date(at.t).toLocaleTimeString(formatLocale),
+      rows.map((r) => ({ value: rtt(r.best), label: [r.s.label, lostAs(r.best), tr("{0} loss this second", r.loss)].filter(Boolean).join(" · "), color: `var(${r.s.token})`, shape: "dot" as const })),
     );
   }
 }
