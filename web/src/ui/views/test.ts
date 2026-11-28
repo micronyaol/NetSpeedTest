@@ -669,7 +669,13 @@ export class TestView implements View {
       this.shareToken = saved.share_token ?? "";
       if (this.app.results) {
         const route = resultRoute(saved.id, this.shareToken);
-        this.status.append(tr(" Saved result: "), h("a", { href: appPath(route) }, tr("Open result")));
+        const url = `${window.location.origin}${appPath(route)}`;
+        this.status.append(
+          tr(" Your result is saved. "),
+          h("a", { href: appPath(route) }, tr("Open result")),
+          " ",
+          copyShareLinkButton(url, "btn small"),
+        );
         this.app.setAddress(route);
       } else {
         this.status.append(tr(" Saved as Result ID "), resultId(saved.id));
@@ -968,11 +974,6 @@ export class TestView implements View {
     const r = this.result;
     if (!r) return;
     const json = () => JSON.stringify(r, null, 2);
-    const flash = (el: HTMLElement, msg: string) => {
-      const old = el.textContent ?? "";
-      el.textContent = msg;
-      setTimeout(() => (el.textContent = old), 1400);
-    };
     const download = h("button", { class: "btn", type: "button" }, tr("Download JSON"));
     download.addEventListener("click", () => {
       const a = h("a", { href: URL.createObjectURL(new Blob([json()], { type: "application/json" })), download: `results-${r.started_at.replace(/[:.]/g, "-")}.json` });
@@ -980,27 +981,43 @@ export class TestView implements View {
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     });
     const copy = h("button", { class: "btn", type: "button" }, tr("Copy JSON"));
-    copy.addEventListener("click", () => void navigator.clipboard.writeText(json()).then(() => flash(copy, tr("Copied"))));
+    copy.addEventListener("click", () => void navigator.clipboard.writeText(json()).then(() => flashText(copy, tr("Copied"))));
     this.actions.append(download, copy);
     if (r.id && this.app.results && (!this.app.publicResultLinks || this.shareToken)) {
-      const label = h("span", {}, tr("Copy share link"));
-      const share = h("button", { class: "btn primary", type: "button" }, copyIcon(), label);
       const url = `${window.location.origin}${appPath(resultRoute(r.id, this.shareToken))}`;
-      share.addEventListener("click", () =>
-        void navigator.clipboard
-          .writeText(url)
-          .then(() => flash(label, tr("Link copied")))
-          .catch((err) => {
-            console.warn("could not copy result link", err);
-            flash(label, tr("Copy failed"));
-          }),
-      );
-      this.actions.append(share);
+      this.actions.append(copyShareLinkButton(url));
     } else if (r.id) {
       // Read out over the phone: the desk opens it from History.
       this.actions.append(h("p", { class: "result-id" }, tr("Result ID "), resultId(r.id), tr(" · read it to the service desk")));
     }
   }
+}
+
+function copyShareLinkButton(url: string, className = "btn primary"): HTMLButtonElement {
+  const text = tr("Copy link");
+  const label = h("span", {}, text);
+  const button = h(
+    "button",
+    { class: className, type: "button", title: text, "aria-label": text },
+    copyIcon(),
+    label,
+  );
+  button.addEventListener("click", () =>
+    void navigator.clipboard
+      .writeText(url)
+      .then(() => flashText(label, tr("Link copied")))
+      .catch((err) => {
+        console.warn("could not copy result link", err);
+        flashText(label, tr("Copy failed"));
+      }),
+  );
+  return button;
+}
+
+function flashText(el: HTMLElement, msg: string): void {
+  const old = el.textContent ?? "";
+  el.textContent = msg;
+  setTimeout(() => (el.textContent = old), 1400);
 }
 
 function copyIcon(): SVGSVGElement {
